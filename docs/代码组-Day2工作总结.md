@@ -2,7 +2,7 @@
 
 **日期**　2026 年 12 月 18 日　｜　**负责人**　郝嘉诚　｜　**组员**　肖玉键、刘军泽
 
-**验收结论**　代码组 Day 2 联调已完成：100 张样板图像已完成检查、去重和 70/15/15 划分，CustomCNN 与 ResNet18 在同一划分上各训练 5 轮，四张训练/验证曲线与两份 history.csv 一一对应。GitHub 上的 PR 创建、审核和合并尚未完成，由郝嘉诚负责收尾。
+**验收结论**　代码组 Day 2 联调已完成：100 张样板图像已完成检查、去重和 70/15/15 划分，CustomCNN 与 ResNet18 在同一划分上各训练 5 轮，四张训练/验证曲线与两份 history.csv 一一对应。两个 PR 已于当日晚合并到 main：[PR #1](https://github.com/chengqaq1017/boats_collection/pull/1)（feature/data-clean）和 [PR #2](https://github.com/chengqaq1017/boats_collection/pull/2)（feature/evaluation）。
 
 ## 一、今日验收结果
 
@@ -11,8 +11,8 @@
 | 数据划分 | 5 类各 20 张，共 100 张；按类分层 70/15/15，每类 14/3/3；labels.csv 100 行；无损坏、完全重复或近似组 | 已完成 |
 | 模型训练 | CustomCNN 与 ImageNet 预训练 ResNet18 在同一 `data/day2_xiao` 上各训练 5 轮；日志与最佳/最新权重保存 | 已完成 |
 | 训练曲线 | 四张 PNG：CustomCNN、ResNet18 各一张 Accuracy、一张 Loss；标题含模型和数据划分；最优标注与日志一致；此前来源不明的 20% 旧图作废 | 已完成 |
-| 代码测试 | `feature/data-clean` 10 项、`feature/evaluation` 4 项、`main` 1 项，全部通过 | 已完成 |
-| PR 与合并 | 验收时 GitHub 为 0 个 PR；`main` 尚未合并组员代码 | 待办 |
+| 代码测试 | 合并后 `main` 13 项测试全部通过 | 已完成 |
+| PR 与合并 | PR #1、#2 已合并；`main` 已包含组员代码 | 已完成 |
 
 ## 二、数据与划分
 
@@ -40,18 +40,18 @@
 
 ## 四、分支与代码验收
 
-以下分支状态为 2026 年 12 月 18 日验收时的情况。
+以下分支状态为 2026 年 12 月 18 日验收时的情况；当晚两个 PR 已合并到 main。
 
 | 分支 | 验收时提交 | 整理人 | 内容 | 测试/状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| `feature/data-clean` | `5214dc83` | 刘军泽 | 基于最新 main，含 `src/prepare_data.py`、`tests/test_prepare_data.py`、镜像 pHash 查重；不含图片、标签或统计文件 | 10 项测试通过，可作 PR 来源 |
-| `feature/evaluation` | `c06644a6` | 刘军泽 | `src/visualize.py`、`tests/test_visualize.py`；增加 `--history`/`--output` 别名，标题标注模型与数据划分 | 4 项测试通过，可作 PR 来源 |
+| `feature/data-clean` | `5214dc83` | 刘军泽 | 基于最新 main，含 `src/prepare_data.py`、`tests/test_prepare_data.py`、镜像 pHash 查重；不含图片、标签或统计文件 | 10 项测试通过；PR #1 已合并 |
+| `feature/evaluation` | `c06644a6` | 刘军泽 | `src/visualize.py`、`tests/test_visualize.py`；增加 `--history`/`--output` 别名，标题标注模型与数据划分 | 4 项测试通过；PR #2 已合并 |
 | `feature/data` | `260a4ca3` | 肖玉键 | 数据处理脚本；100 张样板图片已从分支中移除，但仍保留 `data/sample/labels.csv` | 不作合并来源 |
-| `main` | `d4e81421` | 郝嘉诚 | 训练主流程、Day 2 相关文档 | 1 项测试通过；尚未合并组员代码 |
+| `main` | `22321dd5` | 郝嘉诚 | 训练主流程、组员数据处理与绘图代码、Day 2 文档 | 合并后 13 项测试通过 |
 
 - `feature/data-clean` 中的测试覆盖损坏图、完全重复、跨类别冲突、镜像/近似图、固定种子复现、拒绝覆盖等；该分支提前完成了原计划 12 月 19 日的部分测试和镜像 pHash 检查。
 - 原 `feature/data` 分支中 100 张样板图片的旧提交已不再出现在当前分支历史中，但仓库页面仍带有 `labels.csv`，不要用它创建 PR。
-- PR 需由郝嘉诚从 `feature/data-clean` 和 `feature/evaluation` 创建，审核通过后合并。
+- PR #1（`feature/data-clean`）和 PR #2（`feature/evaluation`）已由郝嘉诚创建并合并；合并提交分别为 `d36e566b` 和 `22321dd5`。
 
 ## 五、成员完成情况
 
@@ -61,7 +61,7 @@
 
 ## 六、后续安排
 
-- **郝嘉诚**：从 `feature/data-clean` 和 `feature/evaluation` 创建 PR，审核后合并；收齐数据组正式数据集后继续 Day 3 工作。
+- **郝嘉诚**：两个 PR 已合并；接下来收齐数据组正式数据集后继续 Day 3 工作。
 - **肖玉键**：Day 3 使用完整数据检查重复、近似图及错标冲突，输出待复核清单。
 - **刘军泽**：Day 3–4 准备 `src/evaluate.py` 和测试。
 - 请数据组按计划在 Day 3 移交正式清洗标注集；当前 100 张样板只用于联调。
