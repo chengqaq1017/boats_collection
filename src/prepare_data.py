@@ -62,13 +62,20 @@ def inspect(groups):
                     raise ValueError(f"Cross-class exact duplicate needs manual review: {first['path']} vs {path}")
                 duplicates.append((name, path, first["path"]))
                 continue
-            record = dict(path=path, class_name=name, md5=digest, phash=imagehash.phash(rgb))
+            record = dict(path=path, class_name=name, md5=digest, phash=imagehash.phash(rgb),
+                          phash_mirror=imagehash.phash(ImageOps.mirror(rgb)))
             by_md5[digest] = record
             records.append(record)
     return records, broken, duplicates
 
 
-def near_duplicate_units(records, threshold):
+def pair_distance(first, second):
+    # 原方向与水平镜像各比一次，取最小汉明距离，镜像重复不再漏检
+    return min(first["phash"] - second["phash"], first["phash"] - second["phash_mirror"],
+               first["phash_mirror"] - second["phash"], first["phash_mirror"] - second["phash_mirror"])
+
+
+def near_duplicate_units(records, threshold, mirror_pairs=None):
     parent = list(range(len(records)))
 
     def find(i):
@@ -80,7 +87,9 @@ def near_duplicate_units(records, threshold):
     conflicts = []
     for i in range(len(records)):
         for j in range(i + 1, len(records)):
-            if records[i]["phash"] - records[j]["phash"] <= threshold:
+            if pair_distance(records[i], records[j]) <= threshold:
+                if mirror_pairs is not None and records[i]["phash"] - records[j]["phash"] > threshold:
+                    mirror_pairs.append((records[i]["path"], records[j]["path"]))
                 if records[i]["class_name"] != records[j]["class_name"]:
                     conflicts.append((records[i]["path"], records[j]["path"]))
                 else:
@@ -183,7 +192,8 @@ def prepare(input_dir, output, threshold=PHASH_THRESHOLD, min_per_class=MIN_PER_
     groups = collect(input_dir)
     records, broken, duplicates = inspect(groups)
     units_by_class = defaultdict(list)
-    for unit in near_duplicate_units(records, threshold):
+    mirror_pairs = []
+    for unit in near_duplicate_units(records, threshold, mirror_pairs):
         units_by_class[unit[0]["class_name"]].append(unit)
 
     if verbose:
@@ -191,6 +201,8 @@ def prepare(input_dir, output, threshold=PHASH_THRESHOLD, min_per_class=MIN_PER_
             print(f"broken: {path} ({reason})")
         for _, path, kept in duplicates:
             print(f"exact duplicate removed: {path} == {kept}")
+        for first, second in mirror_pairs:
+            print(f"mirror similar, manual review: {first} vs {second}")
         for name in sorted(units_by_class):
             for unit in units_by_class[name]:
                 if len(unit) > 1:
