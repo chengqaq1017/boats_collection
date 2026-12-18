@@ -11,6 +11,8 @@ from PIL import Image, ImageOps
 from .config import CLASS_CN, SEED, SPLIT_RATIOS
 
 LABEL_FIELDS = ("filepath", "class_name", "class_cn", "split")
+STATS_FIELDS = ("class_name", "class_cn", "raw", "broken", "exact_duplicate",
+                "near_group", "near_image", "valid", "train", "val", "test", "total")
 SPLITS = ("train", "val", "test")
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
 PHASH_THRESHOLD = 8
@@ -25,34 +27,40 @@ def load_rgb(path):
 
 
 def collect(root):
+    root = Path(root)
+    if not root.is_dir():
+        raise FileNotFoundError(f"Input folder not found: {root}")
+    missing = [name for name in sorted(CLASS_CN) if not (root / name).is_dir()]
+    if missing:
+        raise FileNotFoundError(f"Missing class folders: {', '.join(missing)}")
+    ignored = sorted(p.name for p in root.iterdir()
+                     if p.is_dir() and p.name not in CLASS_CN and not p.name.startswith("."))
+    if ignored:
+        print(f"ignored unrelated folders: {', '.join(ignored)}")
     groups = {}
-    for name in CLASS_CN:
+    for name in sorted(CLASS_CN):
         folder = root / name
-        if not folder.is_dir():
-            raise FileNotFoundError(f"Missing class folder: {folder}")
-        paths = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTS)
-        if not paths:
-            raise ValueError(f"No images found in {folder}")
-        groups[name] = paths
+        groups[name] = sorted(p for p in folder.iterdir()
+                              if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in IMAGE_EXTS)
     return groups
 
 
 def inspect(groups):
     records, broken, duplicates = [], [], []
     by_md5 = {}
-    for name in sorted(groups):
-        for path in groups[name]:
+    for name, paths in groups.items():
+        for path in paths:
             try:
                 rgb = load_rgb(path)
             except Exception as exc:
-                broken.append((path, str(exc)))
+                broken.append((name, path, str(exc)))
                 continue
             digest = hashlib.md5(path.read_bytes()).hexdigest()
             first = by_md5.get(digest)
             if first is not None:
                 if first["class_name"] != name:
                     raise ValueError(f"Cross-class exact duplicate needs manual review: {first['path']} vs {path}")
-                duplicates.append((path, first["path"]))
+                duplicates.append((name, path, first["path"]))
                 continue
             record = dict(path=path, class_name=name, md5=digest, phash=imagehash.phash(rgb))
             by_md5[digest] = record
@@ -110,9 +118,40 @@ def assign(units, quotas, rng):
     return assigned
 
 
+def build_stats(groups, records, broken, duplicates, units_by_class, splits_per_class):
+    broken_count = Counter(name for name, _, _ in broken)
+    duplicate_count = Counter(name for name, _, _ in duplicates)
+    valid_count = Counter(r["class_name"] for r in records)
+    stats = []
+    for name in sorted(CLASS_CN):
+        assigned = splits_per_class.get(name, {split: [] for split in SPLITS})
+        near_groups = [unit for unit in units_by_class.get(name, []) if len(unit) > 1]
+        row = dict(
+            class_name=name, class_cn=CLASS_CN[name], raw=len(groups[name]),
+            broken=broken_count[name], exact_duplicate=duplicate_count[name],
+            near_group=len(near_groups), near_image=sum(len(unit) for unit in near_groups),
+            valid=valid_count[name], train=len(assigned["train"]), val=len(assigned["val"]),
+            test=len(assigned["test"]),
+        )
+        row["total"] = row["train"] + row["val"] + row["test"]
+        stats.append(row)
+    return stats
+
+
+def format_stats(stats):
+    keys = ("raw", "broken", "exact_duplicate", "near_group", "near_image", "valid", "train", "val", "test", "total")
+    header = f"{'class_name':<16}" + "".join(f"{key:>16}" for key in keys)
+    lines = [header]
+    totals = Counter()
+    for row in stats:
+        for key in keys:
+            totals[key] += row[key]
+        lines.append(f"{row['class_name']:<16}" + "".join(f"{row[key]:>16}" for key in keys))
+    lines.append(f"{'TOTAL':<16}" + "".join(f"{totals[key]:>16}" for key in keys))
+    return "\n".join(lines)
+
+
 def write_dataset(splits_per_class, output):
-    if output.exists():
-        raise FileExistsError(f"Output already exists, refusing to overwrite: {output}")
     output.mkdir(parents=True)
     rows = []
     for name, assigned in splits_per_class.items():
@@ -136,20 +175,36 @@ def write_dataset(splits_per_class, output):
 
 
 def prepare(input_dir, output, threshold=PHASH_THRESHOLD, min_per_class=MIN_PER_CLASS, seed=SEED, verbose=True):
+    input_dir, output = Path(input_dir), Path(output)
     if output.exists():
         raise FileExistsError(f"Output already exists, refusing to overwrite: {output}")
+    if output.resolve() == input_dir.resolve() or input_dir.resolve() in output.resolve().parents:
+        raise ValueError("Output must be outside the input folder to keep raw images untouched")
     groups = collect(input_dir)
     records, broken, duplicates = inspect(groups)
-    counts = Counter(r["class_name"] for r in records)
-    gaps = {name: min_per_class - counts.get(name, 0) for name in sorted(CLASS_CN)
-            if counts.get(name, 0) < min_per_class}
-    if gaps:
-        detail = ", ".join(f"{name} missing {gap}" for name, gap in gaps.items())
-        raise ValueError(f"Not enough valid unique images: {detail}")
-
     units_by_class = defaultdict(list)
     for unit in near_duplicate_units(records, threshold):
         units_by_class[unit[0]["class_name"]].append(unit)
+
+    if verbose:
+        for name, path, reason in broken:
+            print(f"broken: {path} ({reason})")
+        for _, path, kept in duplicates:
+            print(f"exact duplicate removed: {path} == {kept}")
+        for name in sorted(units_by_class):
+            for unit in units_by_class[name]:
+                if len(unit) > 1:
+                    names = sorted(r["path"].name for r in unit)
+                    print(f"similar group kept together ({name}): {', '.join(names)}")
+
+    valid_count = Counter(r["class_name"] for r in records)
+    gaps = {name: min_per_class - valid_count.get(name, 0) for name in sorted(CLASS_CN)
+            if valid_count.get(name, 0) < min_per_class}
+    if gaps:
+        if verbose:
+            print(format_stats(build_stats(groups, records, broken, duplicates, units_by_class, {})))
+        detail = ", ".join(f"{name} missing {gap}" for name, gap in gaps.items())
+        raise ValueError(f"Not enough valid unique images: {detail}")
 
     rng = random.Random(seed)
     splits_per_class = {}
@@ -159,26 +214,13 @@ def prepare(input_dir, output, threshold=PHASH_THRESHOLD, min_per_class=MIN_PER_
         splits_per_class[name] = assign(units, quotas, rng)
 
     rows = write_dataset(splits_per_class, output)
+    stats = build_stats(groups, records, broken, duplicates, units_by_class, splits_per_class)
+    with (output / "stats.csv").open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=STATS_FIELDS)
+        writer.writeheader()
+        writer.writerows(stats)
     if verbose:
-        for path, reason in broken:
-            print(f"broken: {path} ({reason})")
-        for path, kept in duplicates:
-            print(f"exact duplicate removed: {path} == {kept}")
-        for name in sorted(splits_per_class):
-            assigned = splits_per_class[name]
-            bursts = [sorted(r["path"].name for r in unit) for unit in units_by_class[name] if len(unit) > 1]
-            for burst in bursts:
-                print(f"similar group kept together ({name}): {', '.join(burst)}")
-        print(f"{'class_name':<16}{'class_cn':<8}{'train':>6}{'val':>5}{'test':>5}{'total':>7}")
-        totals = Counter()
-        for name in sorted(splits_per_class):
-            assigned = splits_per_class[name]
-            counts = {split: len(assigned[split]) for split in SPLITS}
-            for split in SPLITS:
-                totals[split] += counts[split]
-            print(f"{name:<16}{CLASS_CN[name]:<8}{counts['train']:>6}{counts['val']:>5}{counts['test']:>5}"
-                  f"{sum(counts.values()):>7}")
-        print(f"{'TOTAL':<24}{totals['train']:>6}{totals['val']:>5}{totals['test']:>5}{sum(totals.values()):>7}")
+        print(format_stats(stats))
     return rows
 
 
