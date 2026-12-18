@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image
 
 from src.config import LOG_FIELDS
-from src.visualize import plot_history, read_history
+from src.visualize import main, plot_history, read_history
 
 MOCK_ROWS = [
     (1, 1.65, 0.25, 1.60, 0.20, 0.001),
@@ -37,6 +37,20 @@ class VisualizeTest(unittest.TestCase):
                     self.assertEqual(image.format, "PNG")
                     self.assertGreater(image.size[0], 1000)
                     self.assertAlmostEqual(image.info["dpi"][0], 300, places=0)
+
+    def test_cli_aliases(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            run = root / "run"
+            run.mkdir()
+            with (run / "history.csv").open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(LOG_FIELDS)
+                writer.writerows(MOCK_ROWS)
+            main(["--history", str(run), "--output", str(root / "figures"),
+                  "--model", "mock_cnn", "--data", "mock", "--mock"])
+            for name in ("mock_cnn_mock_loss.png", "mock_cnn_mock_acc.png"):
+                self.assertTrue((root / "figures" / name).exists())
 
     def test_bad_history(self):
         with tempfile.TemporaryDirectory() as temp:

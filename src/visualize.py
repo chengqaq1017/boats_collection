@@ -54,7 +54,7 @@ def _read_config(run_dir):
     return {}
 
 
-def plot_history(history, out_dir, stem, dpi=DPI, mock=False):
+def plot_history(history, out_dir, stem, dpi=DPI, mock=False, model=None, data_name=None):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     cjk = setup_font()
@@ -70,6 +70,7 @@ def plot_history(history, out_dir, stem, dpi=DPI, mock=False):
         "mock": "模拟数据，仅测试，不用于报告" if cjk else "MOCK DATA - TEST ONLY",
     }
     epochs = [int(r["epoch"]) for r in history]
+    tag = " / ".join(name for name in (model, data_name) if name)
     paths = []
     for kind, title in (("loss", t["loss_title"]), ("acc", t["acc_title"])):
         fig, ax = plt.subplots(figsize=(6.4, 4.2))
@@ -86,7 +87,7 @@ def plot_history(history, out_dir, stem, dpi=DPI, mock=False):
         if len(epochs) <= 15:
             ax.set_xticks(epochs)
         ax.set_ylabel(t[kind])
-        ax.set_title(title)
+        ax.set_title(f"{title}（{tag}）" if tag else title, fontsize=11 if tag else 12)
         ax.grid(alpha=0.3, ls="--")
         if kind == "acc":
             low = min(min(r[tr], r[va]) for r in history)
@@ -103,20 +104,22 @@ def plot_history(history, out_dir, stem, dpi=DPI, mock=False):
     return paths
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="根据 history.csv 绘制 Loss / Accuracy 曲线")
-    parser.add_argument("--run", type=Path, required=True, help="训练运行目录（含 history.csv）")
-    parser.add_argument("--out", type=Path, default=Path("outputs/figures"))
+    parser.add_argument("--run", "--history", dest="run", type=Path, required=True,
+                        help="训练运行目录（含 history.csv），也可直接给 csv 路径")
+    parser.add_argument("--out", "--output", dest="out", type=Path, default=Path("outputs/figures"),
+                        help="图片输出目录")
     parser.add_argument("--model", help="模型名，默认读取权重里的 config.model")
     parser.add_argument("--data", dest="data_name", help="数据划分名，默认取 config.data 的目录名")
     parser.add_argument("--mock", action="store_true", help="标注为模拟数据，不用于报告")
     parser.add_argument("--dpi", type=int, default=DPI)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     history = read_history(args.run)
     config = {} if args.model and args.data_name else _read_config(args.run)
     model = args.model or config.get("model") or args.run.name
     data_name = args.data_name or Path(str(config.get("data", ""))).name or "data"
-    paths = plot_history(history, args.out, f"{model}_{data_name}", args.dpi, args.mock)
+    paths = plot_history(history, args.out, f"{model}_{data_name}", args.dpi, args.mock, model, data_name)
     for path in paths:
         print(path)
 
