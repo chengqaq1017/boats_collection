@@ -9,7 +9,9 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from src.config import CLASS_CN, SEED
-from src.prepare_data import (LABEL_FIELDS, PHASH_THRESHOLD, STATS_FIELDS, collect, inspect,
+from src.prepare_data import (LABEL_FIELDS, PHASH_THRESHOLD, REVIEW_CROSS_SIMILAR,
+                              REVIEW_EXACT_CROSS, REVIEW_FIELDS, REVIEW_MIRROR_GROUP,
+                              REVIEW_SAME_GROUP, STATS_FIELDS, collect, inspect,
                               near_duplicate_units, prepare, split_quotas)
 
 CLASSES = sorted(CLASS_CN)
@@ -32,9 +34,15 @@ def build_raw(root, per_class=20):
 
 
 def read_csv(path):
-    with Path(path).open(newline="", encoding="utf-8") as stream:
+    # utf-8-sig 同时兼容普通 utf-8 文件和带 BOM 的 review.csv
+    with Path(path).open(newline="", encoding="utf-8-sig") as stream:
         reader = csv.DictReader(stream)
         return tuple(reader.fieldnames), list(reader)
+
+
+def read_review(output):
+    fields, rows = read_csv(Path(output) / "review.csv")
+    return fields, rows
 
 
 def stats_row(output, class_name):
@@ -76,6 +84,11 @@ class PrepareDataTest(unittest.TestCase):
                                                "near_image", "valid", "train", "val", "test", "total")],
                     [20, 0, 0, 0, 0, 20, 14, 3, 3, 20])
 
+            # 无冲突时待复核清单也要生成，只含表头
+            fields, review = read_review(root / "out")
+            self.assertEqual(fields, REVIEW_FIELDS)
+            self.assertEqual(review, [])
+
             self.assertEqual({path: path.read_bytes() for path in source.rglob("*.jpg")}, before)
 
     def test_seed_reproducible(self):
@@ -88,6 +101,9 @@ class PrepareDataTest(unittest.TestCase):
             first = (root / "a" / "labels.csv").read_text(encoding="utf-8")
             self.assertEqual(first, (root / "b" / "labels.csv").read_text(encoding="utf-8"))
             self.assertNotEqual(first, (root / "c" / "labels.csv").read_text(encoding="utf-8"))
+            self.assertEqual((root / "a" / "stats.csv").read_text(encoding="utf-8"),
+                             (root / "b" / "stats.csv").read_text(encoding="utf-8"))
+            self.assertEqual((root / "a" / "review.csv").read_bytes(), (root / "b" / "review.csv").read_bytes())
 
     def test_exact_duplicate_removed(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -100,29 +116,58 @@ class PrepareDataTest(unittest.TestCase):
             row = stats_row(root / "out", "tanker")
             self.assertEqual(
                 [int(row[key]) for key in ("raw", "exact_duplicate", "valid", "total")], [21, 1, 20, 20])
+            _, review = read_review(root / "out")
+            self.assertEqual(review, [])
 
-    def test_cross_class_exact_duplicate(self):
+    def test_cross_class_exact_duplicate_in_review(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source = build_raw(root / "raw")
+            original = source / "tanker" / "tanker_0001.jpg"
             copy = source / "tugboat" / "tugboat_0021.jpg"
-            copy.write_bytes((source / "tanker" / "tanker_0001.jpg").read_bytes())
-            with self.assertRaises(ValueError) as caught:
-                prepare(source, root / "out", min_per_class=20, verbose=False)
-            self.assertIn("Cross-class exact duplicate", str(caught.exception))
-            self.assertFalse((root / "out").exists())
+            copy.write_bytes(original.read_bytes())
+            before = {path: path.read_bytes() for path in source.rglob("*.jpg")}
 
-    def test_cross_class_similar(self):
+            rows = prepare(source, root / "out", min_per_class=20, verbose=False)
+            # 跨类别完全重复不删除、不改标签：101 张全部进 labels，原始图片也不动
+            self.assertEqual(len(rows), 101)
+            splits = {Path(row["filepath"]).stem: row for row in rows}
+            self.assertIn("tanker_0001", splits)
+            self.assertIn("tugboat_0021", splits)
+            self.assertEqual(splits["tanker_0001"]["class_name"], "tanker")
+            self.assertEqual(splits["tugboat_0021"]["class_name"], "tugboat")
+            # 疑似重复对在候选划分里放在同一个 split，避免跨集合泄漏
+            self.assertEqual(splits["tanker_0001"]["split"], splits["tugboat_0021"]["split"])
+
+            fields, review = read_review(root / "out")
+            self.assertEqual(fields, REVIEW_FIELDS)
+            self.assertEqual(len(review), 1)
+            item = review[0]
+            self.assertEqual(item["冲突类型"], REVIEW_EXACT_CROSS)
+            self.assertEqual((item["文件名A"], item["类别A"]), ("tanker_0001.jpg", CLASS_CN["tanker"]))
+            self.assertEqual((item["文件名B"], item["类别B"]), ("tugboat_0021.jpg", CLASS_CN["tugboat"]))
+            self.assertEqual({path: path.read_bytes() for path in source.rglob("*.jpg")}, before)
+
+    def test_cross_class_similar_in_review(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source = build_raw(root / "raw")
             picture = make_image(4242)
             picture.save(source / "tanker" / "tanker_0021.jpg", "JPEG", quality=95)
             picture.save(source / "tugboat" / "tugboat_0021.jpg", "JPEG", quality=60)
-            with self.assertRaises(ValueError) as caught:
-                prepare(source, root / "out", min_per_class=20, verbose=False)
-            self.assertIn("Cross-class similar images", str(caught.exception))
-            self.assertFalse((root / "out").exists())
+
+            rows = prepare(source, root / "out", min_per_class=20, verbose=False)
+            self.assertEqual(len(rows), 102)
+            splits = {Path(row["filepath"]).stem: row for row in rows}
+            self.assertEqual(splits["tanker_0021"]["split"], splits["tugboat_0021"]["split"])
+
+            _, review = read_review(root / "out")
+            self.assertEqual(len(review), 1)
+            item = review[0]
+            self.assertEqual(item["冲突类型"], REVIEW_CROSS_SIMILAR)
+            self.assertEqual((item["文件名A"], item["类别A"]), ("tanker_0021.jpg", CLASS_CN["tanker"]))
+            self.assertEqual((item["文件名B"], item["类别B"]), ("tugboat_0021.jpg", CLASS_CN["tugboat"]))
+            self.assertLessEqual(int(item["镜像pHash距离"]), PHASH_THRESHOLD)
 
     def test_broken_image(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -135,7 +180,32 @@ class PrepareDataTest(unittest.TestCase):
             self.assertEqual([int(row[key]) for key in ("raw", "broken", "valid")], [21, 1, 20])
             with self.assertRaises(ValueError) as caught:
                 prepare(source, root / "out2", min_per_class=21, verbose=False)
-            self.assertIn("Not enough valid unique images", str(caught.exception))
+            self.assertIn("Acceptance check failed", str(caught.exception))
+            self.assertIn("bulk_carrier shortage 1 (valid 20, need >= 21)", str(caught.exception))
+            self.assertFalse((root / "out2").exists())
+
+    def test_acceptance_limits(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = build_raw(root / "raw")
+            with self.assertRaises(ValueError) as caught:
+                prepare(source, root / "out_max", min_per_class=20, max_per_class=19, verbose=False)
+            self.assertIn("bulk_carrier excess 1 (valid 20, need <= 19)", str(caught.exception))
+            self.assertFalse((root / "out_max").exists())
+            with self.assertRaises(ValueError) as caught:
+                prepare(source, root / "out_total", min_per_class=20, min_total=101, verbose=False)
+            self.assertIn("total shortage 1 (valid 100, need >= 101)", str(caught.exception))
+            with self.assertRaises(ValueError) as caught:
+                prepare(source, root / "out_max_total", min_per_class=20, max_total=99, verbose=False)
+            self.assertIn("total excess 1 (valid 100, need <= 99)", str(caught.exception))
+            with self.assertRaises(ValueError) as caught:
+                prepare(source, root / "out_split", min_per_class=20, verbose=False,
+                        min_splits={"train": 71, "val": 15, "test": 15})
+            self.assertIn("train split shortage 1 (got 70, need >= 71)", str(caught.exception))
+            # 刚好卡在边界上应当通过
+            rows = prepare(source, root / "ok", min_per_class=20, max_per_class=20, min_total=100,
+                           max_total=100, min_splits={"train": 70, "val": 15, "test": 15}, verbose=False)
+            self.assertEqual(len(rows), 100)
 
     def test_refuse_overwrite(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -155,8 +225,8 @@ class PrepareDataTest(unittest.TestCase):
             picture = make_image(9999)
             picture.save(source / "tanker" / "tanker_0021.jpg", "JPEG", quality=95)
             picture.save(source / "tanker" / "tanker_0022.jpg", "JPEG", quality=60)
-            records, broken, duplicates = inspect(collect(source))
-            self.assertEqual((broken, duplicates), ([], []))
+            records, broken, duplicates, cross_exact = inspect(collect(source))
+            self.assertEqual((broken, duplicates, cross_exact), ([], [], []))
             mirror_pairs = []
             near_duplicate_units(records, PHASH_THRESHOLD, mirror_pairs)
             self.assertEqual(mirror_pairs, [])
@@ -166,6 +236,13 @@ class PrepareDataTest(unittest.TestCase):
             row = stats_row(root / "out", "tanker")
             self.assertEqual(
                 [int(row[key]) for key in ("near_group", "near_image", "valid")], [1, 2, 22])
+            _, review = read_review(root / "out")
+            self.assertEqual(len(review), 1)
+            item = review[0]
+            self.assertEqual(item["冲突类型"], REVIEW_SAME_GROUP)
+            self.assertEqual((item["文件名A"], item["类别A"]), ("tanker_0021.jpg", CLASS_CN["tanker"]))
+            self.assertEqual((item["文件名B"], item["类别B"]), ("tanker_0022.jpg", CLASS_CN["tanker"]))
+            self.assertIn("同组共2张", item["处理建议"])
 
     def test_mirror_duplicate_grouped(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -174,8 +251,8 @@ class PrepareDataTest(unittest.TestCase):
             picture = make_image(7777)
             picture.save(source / "tugboat" / "tugboat_0021.jpg", "JPEG", quality=95)
             ImageOps.mirror(picture).save(source / "tugboat" / "tugboat_0022.jpg", "JPEG", quality=95)
-            records, broken, duplicates = inspect(collect(source))
-            self.assertEqual((broken, duplicates), ([], []))
+            records, broken, duplicates, cross_exact = inspect(collect(source))
+            self.assertEqual((broken, duplicates, cross_exact), ([], [], []))
             by_name = {record["path"].name: record for record in records}
             # 只比原方向时距离超过阈值，旧逻辑会漏检这组镜像重复
             self.assertGreater(
@@ -190,6 +267,50 @@ class PrepareDataTest(unittest.TestCase):
             row = stats_row(root / "out", "tugboat")
             self.assertEqual(
                 [int(row[key]) for key in ("near_group", "near_image", "valid")], [1, 2, 22])
+            _, review = read_review(root / "out")
+            self.assertEqual(len(review), 1)
+            item = review[0]
+            self.assertEqual(item["冲突类型"], REVIEW_MIRROR_GROUP)
+            self.assertEqual((item["文件名A"], item["文件名B"]), ("tugboat_0021.jpg", "tugboat_0022.jpg"))
+            self.assertIn("疑似水平镜像", item["处理建议"])
+
+    def test_review_contains_all_conflict_types(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = build_raw(root / "raw")
+            # 同类近似组（油轮 0021/0022）
+            picture = make_image(9999)
+            picture.save(source / "tanker" / "tanker_0021.jpg", "JPEG", quality=95)
+            picture.save(source / "tanker" / "tanker_0022.jpg", "JPEG", quality=60)
+            # 镜像疑似组（客船 0021/0022）
+            picture = make_image(7777)
+            picture.save(source / "cruise_ship" / "cruise_ship_0021.jpg", "JPEG", quality=95)
+            ImageOps.mirror(picture).save(source / "cruise_ship" / "cruise_ship_0022.jpg", "JPEG", quality=95)
+            # 跨类别 pHash 近似（集装箱 0021 / 拖轮 0021）
+            picture = make_image(4242)
+            picture.save(source / "container_ship" / "container_ship_0021.jpg", "JPEG", quality=95)
+            picture.save(source / "tugboat" / "tugboat_0021.jpg", "JPEG", quality=60)
+            # 跨类别完全重复（散货 0001 的副本放进油轮）
+            (source / "tanker" / "tanker_0023.jpg").write_bytes(
+                (source / "bulk_carrier" / "bulk_carrier_0001.jpg").read_bytes())
+
+            rows = prepare(source, root / "out", min_per_class=20, verbose=False)
+            self.assertEqual(len(rows), 107)
+            splits = {Path(row["filepath"]).stem: row["split"] for row in rows}
+            # 同类近似组、镜像组、跨类别疑似重复对都不拆开
+            self.assertEqual(splits["tanker_0021"], splits["tanker_0022"])
+            self.assertEqual(splits["cruise_ship_0021"], splits["cruise_ship_0022"])
+            self.assertEqual(splits["container_ship_0021"], splits["tugboat_0021"])
+            self.assertEqual(splits["bulk_carrier_0001"], splits["tanker_0023"])
+
+            _, review = read_review(root / "out")
+            kinds = Counter(item["冲突类型"] for item in review)
+            self.assertEqual(set(kinds), {REVIEW_EXACT_CROSS, REVIEW_CROSS_SIMILAR,
+                                          REVIEW_SAME_GROUP, REVIEW_MIRROR_GROUP})
+            self.assertEqual([item["编号"] for item in review], [f"R{i:03d}" for i in range(1, len(review) + 1)])
+            exact = next(item for item in review if item["冲突类型"] == REVIEW_EXACT_CROSS)
+            self.assertEqual((exact["文件名A"], exact["类别A"]), ("bulk_carrier_0001.jpg", CLASS_CN["bulk_carrier"]))
+            self.assertEqual((exact["文件名B"], exact["类别B"]), ("tanker_0023.jpg", CLASS_CN["tanker"]))
 
 
 if __name__ == "__main__":
