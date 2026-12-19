@@ -119,7 +119,8 @@ class PrepareDataTest(unittest.TestCase):
             _, review = read_review(root / "out")
             self.assertEqual(review, [])
 
-    def test_cross_class_exact_duplicate_in_review(self):
+    def test_cross_class_exact_duplicate(self):
+        # Day 3 起跨类别完全重复不再报错中断，而是写入 review.csv 待数据组确认（不删图、不改标签）
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source = build_raw(root / "raw")
@@ -148,7 +149,8 @@ class PrepareDataTest(unittest.TestCase):
             self.assertEqual((item["文件名B"], item["类别B"]), ("tugboat_0021.jpg", CLASS_CN["tugboat"]))
             self.assertEqual({path: path.read_bytes() for path in source.rglob("*.jpg")}, before)
 
-    def test_cross_class_similar_in_review(self):
+    def test_cross_class_similar(self):
+        # Day 3 起跨类别近似不再报错中断，而是写入 review.csv 待数据组确认（不删图、不改标签）
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source = build_raw(root / "raw")
@@ -206,6 +208,26 @@ class PrepareDataTest(unittest.TestCase):
             rows = prepare(source, root / "ok", min_per_class=20, max_per_class=20, min_total=100,
                            max_total=100, min_splits={"train": 70, "val": 15, "test": 15}, verbose=False)
             self.assertEqual(len(rows), 100)
+
+    def test_exif_orientation_and_rgb(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = build_raw(root / "raw")
+            # 80×40 的 RGB 图带 EXIF Orientation=6（需顺时针旋转 90°），输出应校正成 40×80
+            wide = Image.new("RGB", (80, 40), (200, 30, 30))
+            exif = Image.Exif()
+            exif[0x0112] = 6
+            wide.save(source / "bulk_carrier" / "bulk_carrier_0021.jpg", "JPEG", quality=95, exif=exif.tobytes())
+            # RGBA 的 PNG 也要能正常转成 RGB 并输出 JPEG
+            make_image(5555).convert("RGBA").save(source / "tanker" / "tanker_0021.png", "PNG")
+            rows = prepare(source, root / "out", min_per_class=20, verbose=False)
+            self.assertEqual(len(rows), 102)
+            by_name = {Path(row["filepath"]).name: row for row in rows}
+            with Image.open(root / "out" / by_name["bulk_carrier_0021.jpg"]["filepath"]) as image:
+                self.assertEqual((image.format, image.mode), ("JPEG", "RGB"))
+                self.assertEqual(image.size, (40, 80))
+            with Image.open(root / "out" / by_name["tanker_0021.jpg"]["filepath"]) as image:
+                self.assertEqual((image.format, image.mode), ("JPEG", "RGB"))
 
     def test_refuse_overwrite(self):
         with tempfile.TemporaryDirectory() as temp:

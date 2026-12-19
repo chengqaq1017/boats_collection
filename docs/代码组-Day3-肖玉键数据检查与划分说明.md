@@ -10,9 +10,9 @@
   - 同类近似组沿用并查集“整组成组、绝不拆开”的策略；跨类别疑似对连同同类近似组在候选划分里保持同一个 split，避免疑似重复图跨 train/test 泄漏。
   - 新增正式验收口径检查参数：`--max-per-class`、`--min-total`、`--max-total`、`--min-train`、`--min-val`、`--min-test`。不达标时列出缺口/超限明细并报错，不生成半成品输出目录。
   - 注意：`--min-per-class` 默认值 20 只用于小样本自测，正式数据必须显式传 `180` 并用 `--max-per-class 200` 卡上限。
-- `tests/test_prepare_data.py`：同步更新原有测试，并补充 `review.csv` 字段、四类冲突、冲突对不拆 split、验收门槛等用例。
+- `tests/test_prepare_data.py`：保留原有 9 项测试名称与场景（受损图、完全重复、跨类完全重复、跨类近似、镜像近似分组、同类近似分组、正常划分、固定种子复现、拒绝覆盖），其中跨类完全重复、跨类近似按新规则断言“写入 `review.csv`、不删图不改标签、冲突对同 split”；补充 `review.csv` 字段、四类冲突齐全、验收门槛、EXIF 方向校正与 RGBA→RGB 等用例。
 - `src/models/mobilenet.py`、`src/models/efficientnet.py`、`src/models/__init__.py`：注册 `mobilenet_v2`、`efficientnet_b0`，支持 `pretrained=True/False`；`pretrained=False` 不联网；可直接从 `src.train` 入口启动。
-- `tests/test_models.py`：新模型注册、离线构建与前向、`src.train` 启动、checkpoint 回读测试。
+- `tests/test_models.py`：新模型注册、离线构建与前向形状 `[N,5]`、`pretrained=True` 选中 ImageNet 默认权重、`src.train` 启动、checkpoint 回读测试。
 
 ## 二、`review.csv` 字段与冲突类型
 
@@ -80,10 +80,24 @@
 | 各类 70/15/15 | 见上表，按 0.15 四舍五入后 train 补齐 |
 | 测试集保留 | Day 3 未训练任何模型，测试集未参与训练/调参 |
 | 产物齐全 | `labels.csv`（908 行）、`stats.csv`（5 行）、`review.csv`（14 行）、`train/val/test` 共 908 张 JPEG |
-| 单元测试 | `python -m unittest discover -s tests -v`：Ran 19 tests，OK |
+| 单元测试 | `python -m unittest discover -s tests -v`：Ran 21 tests，OK（含 test_prepare_data 12、test_models 5、test_pipeline 1、test_visualize 3） |
+| `src.train` CLI 入口启动新模型 | `python -m src.train --model mobilenet_v2/efficientnet_b0 --scratch --epochs 1 ...`（合成小数据，`pretrained=False` 离线，非正式训练）均正常完成并写出 `best.pth` |
 
 ## 六、遗留问题（需数据组确认 / 后续处理）
 
 1. `review.csv` 14 行需数据组逐行确认（尤其 `tanker_0110` 同时与散货船 3 张直接/镜像近似，并通过 `bulk_carrier_0171` 与 `bulk_carrier_0044` 同组；集装箱船与油轮还有 3 对近似）。确认前候选划分保留原类别、原图未删未改。
 2. 数据组处理完（删图、改标签或确认无误）后，用同一命令重跑，得到正式划分候选；Day 4 再冻结 v1.0。
-3. Day 3 未做正式训练；新模型的 `pretrained=True` 路径需要训练机确认 ImageNet 权重可下载或已缓存（本机只验证了 `pretrained=False` 离线路径）。
+3. Day 3 未做正式训练；新模型的 `pretrained=True` 路径需要训练机确认 ImageNet 权重可下载或已缓存（本机只验证了 `pretrained=False` 离线构建/前向、`pretrained=True` 权重选择逻辑及 `src.train` CLI 启动）。
+
+## 七、对照《代码组-Day3 详细验收标准》（肖玉键部分）自检
+
+| 条款 | 状态 | 说明 |
+| --- | --- | --- |
+| A 分支与文件干净度 | 通过 | 基于 `main@8ceec23` 建 `feature/data-day3`；只推个人分支；分支内无图片/数据集/CSV/权重/日志/`outputs/`/压缩包 |
+| B 待复核清单 | 通过 | `review.csv` 含文件名 A/B、类别 A/B、冲突类型（4 类全覆盖）、原方向与镜像最小 pHash 距离、处理建议；不删图不改标签；同类近似组整组同 split |
+| B 既有功能 | 通过 | 损坏图检测、转 RGB、EXIF 方向校正、MD5 完全去重、pHash + 镜像 pHash 查重均有测试覆盖 |
+| C 单元测试 | 通过 | 原 9 项测试名称保留并全过；新增 `review.csv`/验收/EXIF 等测试；临时文件 `TemporaryDirectory` 自动清理；全量 21 项 OK |
+| D 完整数据实跑 | 通过 | 908 张送审包输入，显式 `--min-per-class 180`；`review.csv` 14 行 = 6 对跨类近似 + 8 对同类近似；候选目录 `data/full_v1_candidate` 含 train/val/test 五类子目录、`labels.csv`、`stats.csv`、`review.csv` |
+| D 划分硬指标 | 通过 | 908 张、每类 180–200；636/136/136 ≥ 630/135/135；seed=42 重跑逐字节一致；0 完全重复、0 近似泄漏；测试集未动 |
+| E 新模型接入 | 通过 | `mobilenet.py`/`efficientnet.py` + `MODELS`/`build_model` 注册；输出 `[N,5]` 原始 logits；`pretrained=False` 不联网（已 mock 下载入口断言）；`src.train` CLI 启动通过 |
+| F 交接信息 | 通过 | 分支名、运行命令、测试结果、待复核/缺口汇总、遗留问题见本说明与汇报 |

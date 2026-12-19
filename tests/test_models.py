@@ -1,3 +1,4 @@
+import importlib
 import math
 import tempfile
 import unittest
@@ -7,6 +8,7 @@ from unittest import mock
 import numpy as np
 import torch
 from PIL import Image
+from torchvision.models import EfficientNet_B0_Weights, MobileNet_V2_Weights
 
 from src.config import CLASS_TO_IDX, SEED
 from src.models import MODELS, build_model
@@ -30,6 +32,29 @@ class ModelsTest(unittest.TestCase):
                         logits = model(images)
                     self.assertEqual(tuple(logits.shape), (2, classes))
                     self.assertTrue(torch.isfinite(logits).all())
+
+    def test_pretrained_flag_selects_imagenet_weights(self):
+        # 不打补丁直接 pretrained=True 会联网下载权重，这里用替身函数确认传入的确实是 ImageNet 默认权重
+        mobilenet_module = importlib.import_module("src.models.mobilenet")
+        efficientnet_module = importlib.import_module("src.models.efficientnet")
+        torchvision_models = importlib.import_module("torchvision.models")
+        classes = len(CLASS_TO_IDX)
+
+        def fake_mobilenet(weights=None, progress=True):
+            return torchvision_models.mobilenet_v2(weights=None)
+
+        def fake_efficientnet(weights=None, progress=True):
+            return torchvision_models.efficientnet_b0(weights=None)
+
+        with mock.patch.object(mobilenet_module, "_mobilenet_v2", side_effect=fake_mobilenet) as patched:
+            model = build_model("mobilenet_v2", pretrained=True)
+        self.assertIs(patched.call_args.kwargs["weights"], MobileNet_V2_Weights.DEFAULT)
+        self.assertEqual(model.classifier[-1].out_features, classes)
+
+        with mock.patch.object(efficientnet_module, "_efficientnet_b0", side_effect=fake_efficientnet) as patched:
+            model = build_model("efficientnet_b0", pretrained=True)
+        self.assertIs(patched.call_args.kwargs["weights"], EfficientNet_B0_Weights.DEFAULT)
+        self.assertEqual(model.classifier[-1].out_features, classes)
 
     def test_invalid_names(self):
         with self.assertRaises(ValueError):
