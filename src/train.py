@@ -58,8 +58,11 @@ def train(config, folder, device, resume=False, stop_after=None):
     np.random.seed(config["seed"])
     torch.manual_seed(config["seed"])
     cuda = device.type == "cuda"
+    # 旧 checkpoint 的 config 没有 augment 键时按默认 True（保留数据增强）处理
+    augment = config.get("augment", True)
     train_loader, val_loader = [
-        make_loader(Path(config["data"]), split, config["batch_size"], config["workers"], cuda)
+        make_loader(Path(config["data"]), split, config["batch_size"], config["workers"], cuda,
+                    augment=augment)
         for split in ("train", "val")
     ]
     model = build_model(config["model"], config["pretrained"] and not resume).to(device)
@@ -119,6 +122,8 @@ def main():
     parser.add_argument("--lr", type=float)
     parser.add_argument("--scratch", action="store_true")
     parser.add_argument("--no-amp", action="store_true")
+    parser.add_argument("--no-aug", action="store_true",
+                        help="Disable random augmentation on train split (ablation; uses Resize+CenterCrop like val)")
     parser.add_argument("--resume", action="store_true", help="Reuse saved settings from --run")
     parser.add_argument("--device", choices=("cpu", "cuda"),
                         default="cuda" if torch.cuda.is_available() else "cpu")
@@ -129,7 +134,7 @@ def main():
         parser.error("Invalid training parameters")
     config = dict(data=str(args.data.resolve()), model=args.model, pretrained=pretrained,
                   epochs=args.epochs, batch_size=args.batch_size, workers=args.workers,
-                  lr=lr, amp=not args.no_amp, seed=SEED)
+                  lr=lr, amp=not args.no_amp, seed=SEED, augment=not args.no_aug)
     train(config, args.run, torch.device(args.device), args.resume)
 
 
