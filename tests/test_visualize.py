@@ -3,10 +3,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 from PIL import Image
 
 from src.config import LOG_FIELDS, PRED_FIELDS
-from src.visualize import (main, pick_prediction_samples, plot_history,
+from src.visualize import (main, pick_prediction_samples, place_point_labels, plot_history,
                            plot_prediction_samples, read_history, read_predictions)
 
 MOCK_ROWS = [
@@ -151,6 +152,51 @@ class VisualizeTest(unittest.TestCase):
             path.write_text("filepath,true_label\nx.jpg,tanker\n", encoding="utf-8")
             with self.assertRaises(ValueError):
                 read_predictions(path)
+
+    def test_place_point_labels_inside_and_no_overlap(self):
+        fig, ax = plt.subplots(figsize=(5.6, 4.4))
+        points = [(0.48, 0.6838), (1.95, 0.9485), (5.08, 0.9485), (6.61, 0.9412)]
+        labels = ["custom_cnn", "resnet18", "mobilenet_v2", "efficientnet_b0"]
+        ax.scatter([p[0] for p in points], [p[1] for p in points])
+        ax.set_xlim(0.0, 8.0)
+        ax.set_ylim(0.62, 1.0)
+        annotations = place_point_labels(ax, points, labels)
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        axes_box = ax.get_window_extent(renderer)
+        boxes = [annotation.get_window_extent(renderer) for annotation in annotations]
+        for box in boxes:
+            self.assertGreaterEqual(box.x0, axes_box.x0)
+            self.assertLessEqual(box.x1, axes_box.x1)
+            self.assertGreaterEqual(box.y0, axes_box.y0)
+            self.assertLessEqual(box.y1, axes_box.y1)
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                self.assertFalse(boxes[i].overlaps(boxes[j]))
+        plt.close(fig)
+
+    def test_ablation_comparison_chart(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            summary = root / "metrics_summary.csv"
+            fields = ["model", "data", "split", "n_samples", "accuracy",
+                      "precision_macro", "recall_macro", "f1_macro"]
+            with summary.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(fields)
+                writer.writerow(["resnet18", "full_v1", "test", 136, "0.9485", "0.948", "0.948", "0.947"])
+                writer.writerow(["resnet18_scratch", "full_v1", "test", 136, "0.7000", "0.690", "0.700", "0.695"])
+                writer.writerow(["resnet18_noaug", "full_v1", "test", 136, "0.9200", "0.918", "0.920", "0.919"])
+            out = root / "figures"
+            paths = main(["--summary", str(summary), "--out", str(out), "--ablation"])
+            self.assertEqual([p.name for p in paths], ["ablation_full_v1_test_accuracy_f1.png"])
+            self.assertTrue(paths[0].exists())
+            self.assertGreater(paths[0].stat().st_size, 10_000)
+            with Image.open(paths[0]) as image:
+                self.assertEqual(image.format, "PNG")
+                self.assertAlmostEqual(image.info["dpi"][0], 300, places=0)
+            # 消融模式不生成权衡散点图
+            self.assertFalse((out / "ablation_full_v1_test_tradeoff.png").exists())
 
 
 if __name__ == "__main__":

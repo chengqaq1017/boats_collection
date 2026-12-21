@@ -183,7 +183,44 @@ def _tag_from_metrics(rows):
     return f"{'/'.join(data_names)} / {'/'.join(splits)}"
 
 
-def plot_model_comparison(rows, out_dir, stem, benchmark_rows=None, dpi=DPI):
+def _boxes_overlap(first, second, pad=0.0):
+    return not (first.x1 + pad <= second.x0 or second.x1 + pad <= first.x0 or
+                first.y1 + pad <= second.y0 or second.y1 + pad <= first.y0)
+
+
+def place_point_labels(ax, points, texts, fontsize=8):
+    """给散点图添加不重叠、不越界的标签；返回 annotation 列表。"""
+    fig = ax.figure
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    axes_box = ax.get_window_extent(renderer)
+    pad = 3.0
+    offsets = [(8, 7), (-8, 7), (8, -13), (-8, -13), (8, 20), (-8, 20),
+               (8, -26), (-8, -26), (0, 16), (0, -22), (18, 0), (-18, 0)]
+    placed = []
+    annotations = []
+    for (x, y), text in zip(points, texts):
+        chosen = None
+        for dx, dy in offsets:
+            align = "left" if dx > 0 else ("right" if dx < 0 else "center")
+            annotation = ax.annotate(text, xy=(x, y), xytext=(dx, dy), textcoords="offset points",
+                                     fontsize=fontsize, ha=align, va="center", zorder=5)
+            box = annotation.get_window_extent(renderer)
+            inside = (box.x0 >= axes_box.x0 + pad and box.x1 <= axes_box.x1 - pad and
+                      box.y0 >= axes_box.y0 + pad and box.y1 <= axes_box.y1 - pad)
+            if inside and not any(_boxes_overlap(box, other, pad) for other in placed):
+                chosen = annotation
+                break
+            annotation.remove()
+        if chosen is None:
+            chosen = ax.annotate(text, xy=(x, y), xytext=(8, 7), textcoords="offset points",
+                                 fontsize=fontsize, ha="left", va="center", zorder=5)
+        placed.append(chosen.get_window_extent(renderer))
+        annotations.append(chosen)
+    return annotations
+
+
+def plot_model_comparison(rows, out_dir, stem, benchmark_rows=None, dpi=DPI, ablation=False):
     """绘制多模型 Accuracy / Macro-F1 柱状图；有测速表时追加精度-耗时/体积权衡图。"""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -192,7 +229,8 @@ def plot_model_comparison(rows, out_dir, stem, benchmark_rows=None, dpi=DPI):
         "acc": "Accuracy 准确率" if cjk else "Accuracy",
         "f1": "Macro-F1" if cjk else "Macro-F1",
         "score": "分数" if cjk else "Score",
-        "title": "模型指标对比" if cjk else "Model Comparison",
+        "title": ("消融实验对比" if cjk else "Ablation Study") if ablation
+                 else ("模型指标对比" if cjk else "Model Comparison"),
         "latency": "单张推理耗时 (ms)" if cjk else "Latency (ms)",
         "weight": "权重文件体积 (MB)" if cjk else "Weight size (MB)",
         "acc_y": "Accuracy 准确率" if cjk else "Accuracy",
@@ -201,8 +239,15 @@ def plot_model_comparison(rows, out_dir, stem, benchmark_rows=None, dpi=DPI):
     tag = _tag_from_metrics(rows)
     same_data = len({row["data"] for row in rows}) == 1 and len({row["split"] for row in rows}) == 1
     labels = [row["model"] if same_data else f"{row['model']}\n{row['data']}/{row['split']}" for row in rows]
+    if ablation:
+        names = {
+            "resnet18": "ResNet-18\n预训练+增强（基线）" if cjk else "ResNet-18\npretrained+aug (base)",
+            "resnet18_scratch": "ResNet-18\n从头训练（无预训练）" if cjk else "ResNet-18\nfrom scratch",
+            "resnet18_noaug": "ResNet-18\n关闭数据增强" if cjk else "ResNet-18\nno augmentation",
+        }
+        labels = [names.get(row["model"], row["model"]) for row in rows]
     paths = []
-    fig, ax = plt.subplots(figsize=(max(6.4, 1.55 * len(rows) + 2.0), 4.4))
+    fig, ax = plt.subplots(figsize=(max(6.6, 1.6 * len(rows) + 2.2), 4.7))
     x = np.arange(len(rows))
     width = 0.36
     bars_acc = ax.bar(x - width / 2, [row["accuracy"] for row in rows], width, label=t["acc"], color="#1f77b4")
@@ -210,33 +255,36 @@ def plot_model_comparison(rows, out_dir, stem, benchmark_rows=None, dpi=DPI):
     for bars in (bars_acc, bars_f1):
         ax.bar_label(bars, fmt="%.3f", fontsize=8, padding=2)
     ax.set_xticks(x, labels, fontsize=9)
-    ax.set_ylim(0, 1.12)
+    ax.set_ylim(0, 1.18)
     ax.set_ylabel(t["score"])
-    ax.set_title(f"{t['title']}（{tag}）" if cjk else f"{t['title']} ({tag})", fontsize=12)
+    ax.set_title(f"{t['title']}（{tag}）" if cjk else f"{t['title']} ({tag})", fontsize=12, pad=30)
     ax.grid(axis="y", alpha=0.3, ls="--")
-    ax.legend(frameon=False, loc="upper right")
+    ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2)
     fig.tight_layout()
     compare_path = out_dir / f"{stem}_accuracy_f1.png"
     fig.savefig(compare_path, dpi=dpi)
     plt.close(fig)
     paths.append(compare_path)
 
-    if benchmark_rows:
+    if benchmark_rows and not ablation:
         bench = {row["model"]: row for row in benchmark_rows}
         joined = [(row, bench[row["model"]]) for row in rows if row["model"] in bench]
         if joined:
-            fig, axes = plt.subplots(1, 2, figsize=(10.0, 4.3))
+            fig, axes = plt.subplots(1, 2, figsize=(10.8, 4.5))
             for ax, key, xlabel in ((axes[0], "latency_ms", t["latency"]), (axes[1], "weight_mb", t["weight"])):
                 xs = [item[key] for _, item in joined]
                 ys = [row["accuracy"] for row, _ in joined]
-                ax.scatter(xs, ys, s=60, color="#2ca02c", zorder=3)
-                for (row, _), px, py in zip(joined, xs, ys):
-                    ax.annotate(row["model"], xy=(px, py), xytext=(6, 6), textcoords="offset points",
-                                fontsize=8)
+                ax.scatter(xs, ys, s=65, color="#2ca02c", zorder=3)
+                x_span = max(xs) - min(xs)
+                if x_span <= 0:
+                    x_span = max(abs(xs[0]), 1.0) * 0.4
+                y_span = max(max(ys) - min(ys), 0.05)
+                ax.set_xlim(min(xs) - 0.10 * x_span, max(xs) + 0.30 * x_span)
+                ax.set_ylim(max(0.0, min(ys) - 0.30 * y_span), min(1.04, max(ys) + 0.35 * y_span))
+                place_point_labels(ax, list(zip(xs, ys)), [row["model"] for row, _ in joined])
                 ax.set_xlabel(xlabel)
                 ax.set_ylabel(t["acc_y"])
                 ax.grid(alpha=0.3, ls="--")
-                ax.margins(x=0.18, y=0.18)
             title = f"{t['trade_title']}（{tag}）" if cjk else f"{t['trade_title']} ({tag})"
             fig.suptitle(title, fontsize=12)
             fig.tight_layout()
@@ -355,6 +403,8 @@ def main(argv=None):
     parser.add_argument("--mock", action="store_true", help="标注为模拟数据，不用于报告")
     parser.add_argument("--dpi", type=int, default=DPI)
     parser.add_argument("--stem", default=None, help="输出文件名前缀，默认按输入自动生成")
+    parser.add_argument("--ablation", action="store_true",
+                        help="按消融实验对比图样式输出（resnet18 基线 / scratch / noaug）")
     parser.add_argument("--correct-per-class", type=int, default=1, help="每类正确样例张数，默认 1")
     parser.add_argument("--wrong-max", type=int, default=4, help="错分样例最多展示张数，默认 4")
     args = parser.parse_args(argv)
@@ -366,8 +416,9 @@ def main(argv=None):
         splits = {row["split"] for row in rows}
         data_part = next(iter(data_names)) if len(data_names) == 1 else "multi"
         split_part = next(iter(splits)) if len(splits) == 1 else "mixed"
-        stem = args.stem or f"compare_{data_part}_{split_part}"
-        paths = plot_model_comparison(rows, args.out, stem, bench, args.dpi)
+        prefix = "ablation" if args.ablation else "compare"
+        stem = args.stem or f"{prefix}_{data_part}_{split_part}"
+        paths = plot_model_comparison(rows, args.out, stem, bench, args.dpi, args.ablation)
         for path in paths:
             print(path)
         return paths

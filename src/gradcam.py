@@ -1,5 +1,6 @@
 """纯 PyTorch Hook 实现的 Grad-CAM：自动定位最后一层卷积，输出原图与热力图叠加对比。"""
 import argparse
+import math
 from pathlib import Path
 
 import matplotlib
@@ -11,6 +12,7 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 from torch import nn
+from torchvision import transforms as T
 
 from .config import CLASS_CN, IMAGE_SIZE
 from .dataset import transform
@@ -73,18 +75,21 @@ def compute_gradcam(model, image, target_layer=None, class_idx=None):
 
 
 def gradcam_overlay(image_path, model, labels, target_layer=None, class_idx=None):
-    """读取图片并生成 Grad-CAM 叠加图；返回 (原图RGB浮点数组, 叠加图浮点数组, 信息字典)。"""
+    """读取图片并生成 Grad-CAM 叠加图。
+
+    展示用原图与热力叠加底图统一做 Resize(256)+CenterCrop(224)，与模型实际视野 1:1 对齐。
+    返回 (原图 RGB 浮点数组[224,224,3], 叠加图浮点数组[224,224,3], 信息字典)。
+    """
     with Image.open(image_path) as raw:
         image = raw.convert("RGB")
-    original = np.asarray(image, dtype=np.float32) / 255.0
+    view = T.CenterCrop(IMAGE_SIZE)(T.Resize(256)(image))
+    original = np.asarray(view, dtype=np.float32) / 255.0
     tensor = transform()(image)
     if target_layer is None:
         target_layer = find_target_layer(model)
     cam, target_idx, probs = compute_gradcam(model, tensor, target_layer, class_idx)
-    height, width = original.shape[:2]
-    cam_up = F.interpolate(cam.unsqueeze(0).unsqueeze(0), size=(height, width),
-                           mode="bilinear", align_corners=False)[0, 0].numpy()
-    heat = plt.get_cmap("jet")(cam_up)[..., :3]
+    cam_np = cam.numpy()
+    heat = plt.get_cmap("jet")(cam_np)[..., :3]
     overlay = np.clip(0.55 * original + 0.45 * heat, 0.0, 1.0)
     pred_idx = int(probs.argmax())
     info = {
@@ -129,6 +134,41 @@ def plot_gradcam(original, overlay, path, title=None, info=None, dpi=DPI):
     return path
 
 
+def plot_gradcam_grid(results, path, tag=None, cols=5, dpi=DPI):
+    """把多张 Grad-CAM 叠加图拼成汇总图（例如 5 类船型各 1–2 张）。"""
+    if not results:
+        raise ValueError("没有可拼接的 Grad-CAM 结果")
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cjk = setup_font()
+    cols = max(1, min(int(cols), len(results)))
+    rows = math.ceil(len(results) / cols)
+    fig, axes = plt.subplots(rows, cols, figsize=(2.4 * cols, 2.95 * rows + 0.65), squeeze=False)
+    flat = [axes[i][j] for i in range(rows) for j in range(cols)]
+    for ax, (image_path, overlay, info) in zip(flat, results):
+        ax.imshow(overlay)
+        ax.axis("off")
+        pred_name, target_name = info["pred_label"], info["target_label"]
+        if cjk:
+            caption = f"{Path(image_path).name}\n{CLASS_CN[pred_name]} {info['pred_conf']:.1%}"
+            if target_name != pred_name:
+                caption += f"\n目标: {CLASS_CN[target_name]}"
+        else:
+            caption = f"{Path(image_path).name}\n{pred_name} {info['pred_conf']:.1%}"
+        ax.set_title(caption, fontsize=8)
+    for ax in flat[len(results):]:
+        ax.axis("off")
+    if tag:
+        title = f"Grad-CAM 汇总（{tag}）" if cjk else f"Grad-CAM summary ({tag})"
+    else:
+        title = "Grad-CAM 汇总" if cjk else "Grad-CAM summary"
+    fig.suptitle(title, fontsize=12)
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    fig.savefig(path, dpi=dpi)
+    plt.close(fig)
+    return path
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="对 best.pth 和图片生成 Grad-CAM 原图/叠加对比图")
     parser.add_argument("--run", "--checkpoint", dest="run", type=Path, required=True,
@@ -143,6 +183,9 @@ def main(argv=None):
                         help="目标类别 0–4，默认取预测置信度最高的类别")
     parser.add_argument("--device", default=None, help="cpu / cuda，默认自动选择")
     parser.add_argument("--dpi", type=int, default=DPI)
+    parser.add_argument("--grid", action="store_true",
+                        help="把本批图片的 Grad-CAM 叠加图拼成一张汇总图")
+    parser.add_argument("--grid-cols", type=int, default=5, help="汇总图列数，默认 5")
     args = parser.parse_args(argv)
     run = Path(args.run)
     checkpoint = run if run.is_file() else run / "best.pth"
@@ -155,6 +198,7 @@ def main(argv=None):
     model, labels = load_model(checkpoint, device)
     layer = find_target_layer(model)
     paths = []
+    results = []
     for image_path in args.image:
         original, overlay, info = gradcam_overlay(image_path, model, labels, layer, args.class_idx)
         out_path = Path(args.out) / f"{model_name}_{image_path.stem}_gradcam.png"
@@ -162,6 +206,12 @@ def main(argv=None):
                      info=info, dpi=args.dpi)
         print(f"{out_path} | 预测: {info['pred_label']} ({info['pred_conf']:.1%})")
         paths.append(out_path)
+        results.append((image_path, overlay, info))
+    if args.grid:
+        grid_path = Path(args.out) / f"{model_name}_gradcam_grid.png"
+        plot_gradcam_grid(results, grid_path, tag=model_name, cols=args.grid_cols, dpi=args.dpi)
+        print(grid_path)
+        paths.append(grid_path)
     return paths
 
 
