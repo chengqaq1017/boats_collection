@@ -66,4 +66,4 @@
 
 明天进入**阶段三：代码工程清理与文档归档**，详见 [代码组-Day6详细分工与验收标准.md](代码组-Day6详细分工与验收标准.md)：按肖玉键 Day 5 梳理的前置检查清单，全面更新 `README.md` 与 `requirements.txt`（含 CPU 安装说明）、统一脚本 `--help` 口径与注释、建立 `docs/README.md` 文档导航、加固 `.gitignore` 并清理废弃历史分支，为 Day 7 干净环境一键复现验收做好准备。
 
-[项目仓库](https://github.com/chengqaq1017/boats_collection) · [肖玉键 Day 5 错分核查与终版核对](代码组-Day5-肖玉键错分核查与终版核对.md)
+[项目仓库](https://github.com/chengqaq1017/boats_collection) · [M2 终版总表与错分误差分析](代码组-Day5-M2终版总表与错分误差分析.md)
