@@ -1,3 +1,4 @@
+"""民用船舶五分类训练主脚本：支持 CustomCNN、ResNet-18、MobileNetV2、EfficientNet-B0、CUDA AMP、消融开关与断点续训。"""
 import argparse
 import csv
 import math
@@ -45,6 +46,7 @@ def save(state, path):
 
 
 def train(config, folder, device, resume=False, stop_after=None):
+    """按给定 config 在 train/val 上训练模型，自动保存 best.pth、last.pth 与 history.csv（不读取 test）。"""
     latest = folder / "last.pth"
     if resume:
         state = torch.load(latest, map_location="cpu", weights_only=True)
@@ -112,21 +114,29 @@ def train(config, folder, device, resume=False, stop_after=None):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--model", choices=MODELS, default="custom_cnn")
-    parser.add_argument("--data", type=Path, default=Path("data"))
-    parser.add_argument("--run", type=Path, required=True)
-    parser.add_argument("--epochs", type=int, default=30)
-    parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--workers", type=int, default=0)
-    parser.add_argument("--lr", type=float)
-    parser.add_argument("--scratch", action="store_true")
-    parser.add_argument("--no-amp", action="store_true")
+    parser = argparse.ArgumentParser(
+        description="训练民用船舶五分类模型（仅读取 train/val，不触碰 test；自动保存 best.pth、last.pth 与 history.csv）")
+    parser.add_argument("--model", choices=MODELS, default="custom_cnn",
+                        help="模型名称，可选 custom_cnn / resnet18 / mobilenet_v2 / efficientnet_b0（默认 custom_cnn）")
+    parser.add_argument("--data", type=Path, default=Path("data"),
+                        help="已划分的数据集根目录，需包含 train/ 与 val/（默认 data）")
+    parser.add_argument("--run", type=Path, required=True,
+                        help="实验输出目录（新实验必须为不存在的目录，断点续训配合 --resume 复用原目录）")
+    parser.add_argument("--epochs", type=int, default=30, help="训练总轮数（默认 30，正式实验推荐 40）")
+    parser.add_argument("--batch-size", type=int, default=32, help="批大小（默认 32，显存紧张可改 16）")
+    parser.add_argument("--workers", type=int, default=0, help="DataLoader 工作进程数（Windows 推荐 0）")
+    parser.add_argument("--lr", type=float,
+                        help="初始学习率（不指定时预训练微调默认 1e-4，从头训练默认 1e-3）")
+    parser.add_argument("--scratch", action="store_true",
+                        help="关闭 ImageNet 预训练权重、从头随机初始化训练（消融 A）")
+    parser.add_argument("--no-amp", action="store_true", help="关闭 CUDA 自动混合精度训练")
     parser.add_argument("--no-aug", action="store_true",
-                        help="Disable random augmentation on train split (ablation; uses Resize+CenterCrop like val)")
-    parser.add_argument("--resume", action="store_true", help="Reuse saved settings from --run")
+                        help="关闭训练集随机数据增强，改用与验证集一致的 Resize(256)+CenterCrop(224)（消融 B）")
+    parser.add_argument("--resume", action="store_true",
+                        help="从 --run/last.pth 恢复训练（沿用原配置、优化器、调度器与随机状态）")
     parser.add_argument("--device", choices=("cpu", "cuda"),
-                        default="cuda" if torch.cuda.is_available() else "cpu")
+                        default="cuda" if torch.cuda.is_available() else "cpu",
+                        help="运行设备，默认有 GPU 时使用 cuda，否则自动回退 cpu")
     args = parser.parse_args()
     pretrained = args.model != "custom_cnn" and not args.scratch
     lr = args.lr if args.lr is not None else (1e-4 if pretrained else 1e-3)
