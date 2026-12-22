@@ -1,3 +1,25 @@
+"""五类船舶图片的检查、去重、分层划分与待复核清单生成。
+
+处理流程
+--------
+1. 按固定五个类别文件夹收集图片（忽略非图片与隐藏文件）；
+2. 逐张读图并做 EXIF 校正、转 RGB，计算 MD5、pHash 与水平镜像 pHash；
+3. 剔除损坏图与同类完全重复（仅留第一张）；跨类别完全重复 / pHash 近似不删除、
+   不改标签，登记到 ``review.csv`` 待数据组复核；
+4. 同类近似组（含镜像）整组不拆，按固定种子 ``SEED = 42`` 与类内 70%/15%/15%
+   配额划分到 ``train`` / ``val`` / ``test``；跨类别关联簇整体放入同一划分，
+   避免疑似错标对跨集合泄漏；
+5. 校验每类 / 总数 / 各划分最低数量后，输出重编码的 JPEG 图片目录以及
+   ``labels.csv``、``stats.csv``、``review.csv``。
+
+输出目录必须不存在（已存在时抛 ``FileExistsError`` 拒绝覆盖），且不能位于输入
+目录内部，以保护原始送审图片不被改动。命令行用法::
+
+    python -m src.prepare_data --input data/raw_labeled_ships_v1 --output data/full_v1 \\
+        --min-per-class 180 --max-per-class 200 --min-total 900 --max-total 1000 \\
+        --min-train 630 --min-val 135 --min-test 135
+"""
+
 import argparse
 import csv
 import hashlib
@@ -28,6 +50,7 @@ MIN_PER_CLASS = 20
 
 
 def load_rgb(path):
+    """读取图片，按 EXIF 方向校正并统一转换为 RGB，返回 PIL Image 对象。"""
     with Image.open(path) as image:
         image.load()
         image = ImageOps.exif_transpose(image)
@@ -35,6 +58,7 @@ def load_rgb(path):
 
 
 def collect(root):
+    """收集输入根目录下五个类别文件夹中的图片路径（每类按文件名排序）。"""
     root = Path(root)
     if not root.is_dir():
         raise FileNotFoundError(f"Input folder not found: {root}")
@@ -163,12 +187,14 @@ def cluster_units(units, links):
 
 
 def split_quotas(n):
+    """按 ``SPLIT_RATIOS``（70/15/15）计算单类 n 张图的 train/val/test 配额。"""
     val = int(n * SPLIT_RATIOS[1] + 0.5)
     test = int(n * SPLIT_RATIOS[2] + 0.5)
     return {"train": n - val - test, "val": val, "test": test}
 
 
 def assign(units, quotas, rng):
+    """按固定种子打乱近似组，依次放入当前剩余配额最多的可容纳划分。"""
     shuffled = sorted(units, key=lambda unit: min(r["path"].name for r in unit))
     rng.shuffle(shuffled)
     remaining = dict(quotas)
@@ -244,6 +270,7 @@ def build_review(cross_exact, cross_pairs, units, threshold):
 
 
 def build_stats(groups, records, broken, duplicates, units_by_class, splits_per_class):
+    """汇总每类的原始数、损坏数、重复数、近似组数/图数与各划分张数。"""
     broken_count = Counter(name for name, _, _ in broken)
     duplicate_count = Counter(name for name, _, _ in duplicates)
     valid_count = Counter(r["class_name"] for r in records)
@@ -288,6 +315,7 @@ def check_acceptance(stats, min_per_class=MIN_PER_CLASS, max_per_class=None, min
 
 
 def format_stats(stats):
+    """把统计行格式化为对齐的终端文本表格（含各类与 TOTAL 行）。"""
     keys = ("raw", "broken", "exact_duplicate", "near_group", "near_image", "valid", "train", "val", "test", "total")
     header = f"{'class_name':<16}" + "".join(f"{key:>16}" for key in keys)
     lines = [header]
@@ -301,6 +329,7 @@ def format_stats(stats):
 
 
 def write_dataset(splits_per_class, output):
+    """把划分结果重编码为 JPEG 写入 ``output/{split}/{class}/`` 并生成 ``labels.csv``。"""
     output.mkdir(parents=True)
     rows = []
     for name, assigned in splits_per_class.items():
@@ -324,6 +353,7 @@ def write_dataset(splits_per_class, output):
 
 
 def write_review(review_rows, output):
+    """把待复核冲突清单写入 ``output/review.csv``（UTF-8-SIG，便于 Excel 打开）。"""
     # 用 utf-8-sig 带 BOM，数据组在 Windows Excel 里直接双击打开不乱码
     with (Path(output) / "review.csv").open("w", newline="", encoding="utf-8-sig") as stream:
         writer = csv.DictWriter(stream, fieldnames=REVIEW_FIELDS)
@@ -334,6 +364,12 @@ def write_review(review_rows, output):
 def prepare(input_dir, output, threshold=PHASH_THRESHOLD, min_per_class=MIN_PER_CLASS,
             seed=SEED, verbose=True, max_per_class=None, min_total=None, max_total=None,
             min_splits=None):
+    """执行完整的检查 → 去重 → 划分 → 验收 → 落盘流程并返回 labels 行列表。
+
+    ``input_dir`` 为按五类子文件夹组织的原图目录，``output`` 必须是不存在的新目录；
+    不满足最低数量要求时抛出 ``ValueError``，成功时生成 ``labels.csv`` /
+    ``stats.csv`` / ``review.csv`` 与各划分图片目录。
+    """
     input_dir, output = Path(input_dir), Path(output)
     if output.exists():
         raise FileExistsError(f"Output already exists, refusing to overwrite: {output}")
@@ -413,17 +449,30 @@ def prepare(input_dir, output, threshold=PHASH_THRESHOLD, min_per_class=MIN_PER_
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Check, deduplicate and split labeled ship images")
-    parser.add_argument("--input", type=Path, default=Path("data/raw_labeled_ships"))
-    parser.add_argument("--output", type=Path, default=Path("data/sample"))
-    parser.add_argument("--phash-threshold", type=int, default=PHASH_THRESHOLD)
-    parser.add_argument("--min-per-class", type=int, default=MIN_PER_CLASS)
-    parser.add_argument("--max-per-class", type=int, default=None)
-    parser.add_argument("--min-total", type=int, default=None)
-    parser.add_argument("--max-total", type=int, default=None)
-    parser.add_argument("--min-train", type=int, default=None)
-    parser.add_argument("--min-val", type=int, default=None)
-    parser.add_argument("--min-test", type=int, default=None)
+    """命令行入口：解析中文参数并调用 :func:`prepare` 生成数据集。"""
+    parser = argparse.ArgumentParser(
+        description="检查、去重并分层划分五类船舶图片（生成 train/val/test、labels.csv、stats.csv、review.csv；输出目录已存在时拒绝覆盖）"
+    )
+    parser.add_argument("--input", type=Path, default=Path("data/raw_labeled_ships"),
+                        help="输入根目录，内含五个类别子文件夹：bulk_carrier、container_ship、cruise_ship、tanker、tugboat（默认 data/raw_labeled_ships）")
+    parser.add_argument("--output", type=Path, default=Path("data/sample"),
+                        help="输出目录；必须不存在，已存在会拒绝覆盖；不能位于输入目录内部（默认 data/sample）")
+    parser.add_argument("--phash-threshold", type=int, default=PHASH_THRESHOLD,
+                        help="同类 pHash/水平镜像近似的汉明距离阈值，≤ 该值视为近似组（默认 8）")
+    parser.add_argument("--min-per-class", type=int, default=MIN_PER_CLASS,
+                        help="每类最少合格图片数；默认 20 仅用于小样本测试，正式集请显式指定 180")
+    parser.add_argument("--max-per-class", type=int, default=None,
+                        help="每类最多合格图片数（默认不限制）")
+    parser.add_argument("--min-total", type=int, default=None,
+                        help="全部类别最少合格图片总数（默认不限制）")
+    parser.add_argument("--max-total", type=int, default=None,
+                        help="全部类别最多合格图片总数（默认不限制）")
+    parser.add_argument("--min-train", type=int, default=None,
+                        help="train 划分最少图片数（默认不检查）")
+    parser.add_argument("--min-val", type=int, default=None,
+                        help="val 划分最少图片数（默认不检查）")
+    parser.add_argument("--min-test", type=int, default=None,
+                        help="test 划分最少图片数（默认不检查）")
     args = parser.parse_args()
     min_splits = {split: value for split, value in
                   zip(SPLITS, (args.min_train, args.min_val, args.min_test)) if value is not None}

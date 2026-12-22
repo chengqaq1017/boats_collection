@@ -9,3 +9,6 @@ checkpoints/
 outputs/
 *.pth
 *.pt
+*.zip
+*.log
+*.tmp
