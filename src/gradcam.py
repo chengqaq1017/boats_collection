@@ -174,7 +174,7 @@ def main(argv=None):
     parser.add_argument("--run", "--checkpoint", dest="run", type=Path, required=True,
                         help="训练运行目录（含 best.pth），也可直接给 best.pth 路径")
     parser.add_argument("--image", type=Path, nargs="+", required=True,
-                        help="待解释图片路径（可多张；只用 train/val，严禁用 test）")
+                        help="待解释图片路径（可多张）；开发调试仅用 train/val，终版定型后可对 test 代表图生成可解释性热力图（不参与调参或选模）")
     parser.add_argument("--out", "--output", dest="out", type=Path, default=Path("outputs/figures"),
                         help="图片输出目录")
     parser.add_argument("--model", dest="model_name", default=None,
