@@ -4,7 +4,5 @@ torchvision==0.27.1+cu126
 numpy==2.5.5
 pillow==13.0.0
 ImageHash==5.0.3
-pandas==3.1.2
 scikit-learn==1.10.0
 matplotlib==3.11.2
-seaborn==0.13.2

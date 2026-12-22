@@ -1,5 +1,8 @@
-"""加载 best.pth，在验证集上计算 Accuracy、宏平均 Precision / Recall / F1，
-输出逐图预测表、各类别指标和固定类别顺序的 5×5 混淆矩阵。"""
+"""加载 best.pth 计算 Accuracy、宏平均 Precision / Recall / F1、各类别指标与 5×5 混淆矩阵。
+
+默认评估 val；test 仅在模型定版后由负责人执行唯一一次最终评估（不用于调参或选模）。
+输出 metrics_summary.csv、逐图预测表、各类别指标与固定类别顺序的混淆矩阵图。
+"""
 import argparse
 import csv
 from pathlib import Path
@@ -259,11 +262,12 @@ def evaluate(run, data=None, split="val", out="outputs", model_name=None, data_n
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="加载 best.pth，在 val 上计算分类指标并输出预测表与混淆矩阵")
+    parser = argparse.ArgumentParser(
+        description="加载 best.pth 计算分类指标并输出预测表与混淆矩阵（默认评估 val；test 仅在模型定版后由负责人统一评估一次）")
     parser.add_argument("--run", "--checkpoint", dest="run", type=Path, required=True,
                         help="训练运行目录（含 best.pth），也可直接给 best.pth 路径")
     parser.add_argument("--data", type=Path, default=None,
-                        help="数据根目录（含 val/），默认取权重里的 config.data")
+                        help="数据根目录（含 val/ 或 test/），默认取权重里的 config.data")
     parser.add_argument("--data-name", default=None,
                         help="数据划分名（用于输出文件名），默认取数据根目录名")
     parser.add_argument("--split", choices=("val", "test"), default="val",
