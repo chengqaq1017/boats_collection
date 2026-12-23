@@ -2,7 +2,9 @@
 # 有 NVIDIA GPU 且驱动支持 CUDA 12.6 时请改用 requirements.txt
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch==2.12.1+cpu
-torchvision==0.27.1+cpu
+# 此处不写本地后缀 +cpu：pip 会从 CPU 索引匹配并安装 torchvision 0.27.1+cpu 轮子，
+# 避免部分 pip/镜像环境下精确匹配 "0.27.1+cpu" 解析失败（Day 7 干净环境复现实测）
+torchvision==0.27.1
 numpy==2.5.5
 pillow==13.0.0
 ImageHash==5.0.3

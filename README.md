@@ -80,7 +80,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip check
 ```
 
-- `requirements-cpu.txt` 指向 `https://download.pytorch.org/whl/cpu`，安装 `torch==2.12.1+cpu`、`torchvision==0.27.1+cpu`，不包含 `cu126` 后缀。
+- `requirements-cpu.txt` 指向 `https://download.pytorch.org/whl/cpu`，安装 `torch==2.12.1+cpu` 与 `torchvision==0.27.1+cpu`，不包含 `cu126` 后缀。其中 `torchvision` 在清单中写作 `==0.27.1`（不写本地后缀 `+cpu`），pip 会从 CPU 索引优先匹配并安装 `0.27.1+cpu` 轮子，避免部分 pip/镜像环境下精确匹配 `+cpu` 解析失败。
 - CPU 环境可正常完成数据划分、单元测试、评估、测速（CPU 耗时口径）、绘图与 Grad-CAM；**正式训练建议在 GPU 机器进行**，CPU 训练 40 轮会非常慢。
 
 ### 设备自动选择与中文字体
