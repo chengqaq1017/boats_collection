@@ -20,36 +20,36 @@
 | 肖玉键 | 数据检查/去重/分层划分、错分样本核查、误差分析与终版总表核对 | `src/prepare_data.py`、`src/config.py`、`src/dataset.py` |
 | 刘军泽 | 评估指标与混淆矩阵、推理测速、对比/消融/样例/曲线可视化、Grad-CAM | `src/evaluate.py`、`src/benchmark.py`、`src/visualize.py`、`src/gradcam.py` |
 
-**最新文档入口**：完整文档索引见 [`docs/README.md`](docs/README.md)。核心终版材料：
+**最新文档入口**：完整文档索引见 [`docs/README.md`](docs/README.md)。核心终版材料（已切换至最新 900 张清洗均衡集 `data/full_v2`）：
 
-- [代码组 Day 5 工作总结（M2 里程碑）](docs/代码组-Day5工作总结.md)
-- [代码组 Day 5：M2 终版总表、错分误差分析与 Day 6 归档检查清单](docs/代码组-Day5-M2终版总表与错分误差分析.md)
-- [代码组 Day 6 详细分工与验收标准](docs/代码组-Day6详细分工与验收标准.md)
+- [代码组 `full_v2`（900 张清洗均衡版）终版总表与误差分析（当前正式最终稿）](docs/代码组-full_v2终版总表与误差分析.md)
+- [代码组 Day 7 工作总结（`v1.0-final` 历史归档）](docs/代码组-Day7工作总结.md)
+- [代码组 Day 5：M2 终版总表与错分误差分析（`full_v1` 908 张历史对照）](docs/代码组-Day5-M2终版总表与错分误差分析.md)
 
-> 历史过程稿（如 Day 2 交接说明、组员分支验收说明、`代码组-Day2汇报总结.md`、`代码组-Day2最终总结.md`、`代码组-Day3工作流程.md` 等）仅作归档记录，最新结论以对应 Day 的最终总结和最新 `main` 为准。
+> 历史过程稿（如 `full_v1` 908 张阶段记录与 Day 2–Day 8 过程文档）均完整保留作追溯；当前最终提交与报告/PPT 统一以 `data/full_v2`（900 张清洗均衡集、`v2.0-final`）为准。
 
-## 最终核心实验结果（`data/full_v1`，测试集 `test` n=136）
+## 最终核心实验结果（`data/full_v2`，测试集 `test` n=135）
 
-模型与超参数定版后，对 4 主模型 + 2 组消融在 `test` 上执行**唯一一次**最终评估；`val` 用于选择 `best.pth`（偏乐观），不作为最终结论。统一配置：`epochs=40`、`batch_size=32`、`seed=42`、`AdamW(wd=1e-4)`、`CosineAnnealingLR`、`CrossEntropyLoss(label_smoothing=0.05)`；GPU 测速环境为 RTX 4060 Laptop，`--warmup 20 --repeats 100`、`batch=1`。
+模型与超参数定版后，在数据收集组 12-25 返修清洗后的 900 张均衡集 `data/full_v2`（五类各 180 张：`train 630 / val 135 / test 135`）上，对 4 主模型 + 2 组消融执行**唯一一次** `test` 最终评估；`val` 用于选择 `best.pth`（偏乐观），不作为最终结论。统一配置：`epochs=40`、`batch_size=32`、`seed=42`、`AdamW(wd=1e-4)`、`CosineAnnealingLR`、`CrossEntropyLoss(label_smoothing=0.05)`；GPU 测速环境为 RTX 4060 Laptop，`--warmup 20 --repeats 100`、`batch=1`。
 
 | 模型 | 初始化 / 学习率 | **Test Acc** | Macro-P | Macro-R | **Macro-F1** | 参数量 | 权重体积 | 单图耗时 | Val Acc（对照） |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `custom_cnn` | 从头 / `1e-3` | 69.12% | 69.67% | 68.97% | 68.76% | 0.39 M | 1.50 MB | **0.48 ms** | 68.38% |
-| `resnet18` | 预训练 / `1e-4` | 86.76% | 87.21% | 86.72% | 86.77% | 11.18 M | 42.71 MB | **1.95 ms** | 94.85% |
-| **`mobilenet_v2`（推荐）** | 预训练 / `1e-4` | **89.71%** | 90.67% | **89.66%** | **89.97%** | **2.23 M** | **8.73 MB** | 5.08 ms | 94.85% |
-| `efficientnet_b0` | 预训练 / `1e-4` | 88.24% | **91.49%** | 88.17% | 88.50% | 4.01 M | 15.58 MB | 6.61 ms | 94.12% |
+| `custom_cnn` | 从头 / `1e-3` | 68.89% | 68.06% | 68.89% | 67.98% | 0.39 M | 1.50 MB | **0.53 ms** | 68.89% |
+| `resnet18` | 预训练 / `1e-4` | 88.89% | 90.19% | 88.89% | 88.99% | 11.18 M | 42.71 MB | **2.47 ms** | 95.56% |
+| `mobilenet_v2`（轻量优选） | 预训练 / `1e-4` | 91.11% | 91.13% | 91.11% | 91.03% | **2.23 M** | **8.73 MB** | 4.16 ms | 94.81% |
+| **`efficientnet_b0`（精度最优推荐）** | 预训练 / `1e-4` | **94.07%** | **94.29%** | **94.07%** | **94.06%** | 4.01 M | 15.58 MB | 6.67 ms | **96.30%** |
 
-**结论摘要**：综合测试集精度、参数量、权重体积与推理耗时，推荐 **`mobilenet_v2`** 作为最终部署模型（Test Acc 89.71%，即 122/136 张正确，Macro-F1 89.97%，为 6 个模型中最高；参数量仅 2.23 M、权重 8.73 MB、单图 5.08 ms）。`resnet18` 作为最低延迟对照（1.95 ms）。主模型间差异在 136 张测试集上不具有统计显著性（精确双侧 McNemar 检验 `p > 0.4`），报告中表述为“精度最高/持平”，不写“显著优于”。
+**结论摘要**：① **综合精度最优推荐 `efficientnet_b0`**——Test Acc 达 **94.07%**（127/135 张正确，仅错 8 张）、Macro-F1 **94.06%**，参数量仅 4.01 M、权重 15.58 MB、单图 6.67 ms（约 150 FPS）；② **轻量化边缘端优选 `mobilenet_v2`**——Test Acc **91.11%**（123/135）、权重仅 8.73 MB、耗时 4.16 ms；③ **`resnet18`** 作为最低延迟预训练对照（2.47 ms，Test Acc 88.89%）。
 
-**消融实验（基于 `resnet18`，同一 `lr=0.0001`，`test` n=136）**
+**消融实验（基于 `resnet18`，同一 `lr=0.0001`，`test` n=135）**
 
 | 实验组 | 配置 | Val Acc | Test Acc | ΔTest Acc | Test Macro-F1 |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| `resnet18`（基线） | ImageNet 预训练 + 数据增强 | 94.85% | 86.76% | — | 86.77% |
-| `resnet18_noaug`（消融 B） | 预训练，关闭数据增强（`--no-aug`） | 91.91% | 86.76% | 0.00 pp | 86.76% |
-| `resnet18_scratch`（消融 A） | 从头训练（`--scratch`）+ 增强 | 68.38% | 69.85% | -16.91 pp | 69.69% |
+| `resnet18`（基线） | ImageNet 预训练 + 数据增强 | 95.56% | 88.89% | — | 88.99% |
+| `resnet18_noaug`（消融 B） | 预训练，关闭数据增强（`--no-aug`） | 92.59% | 92.59% | +3.70 pp | 92.49% |
+| `resnet18_scratch`（消融 A） | 从头训练（`--scratch`）+ 增强 | 68.89% | 67.41% | -21.48 pp | 67.23% |
 
-**核心发现**：① 迁移学习是主要收益来源——仅去除 ImageNet 预训练，ResNet-18 的 `test` 精度从 86.76% 降至 69.85%（-16.91 pp），接近自建 `CustomCNN`（69.12%）；② 数据增强在 `val` 选模阶段提升 +2.94 pp，但在 136 张 `test` 上 Accuracy 持平（Macro-F1 -0.02 pp），报告如实并列两列；③ 详细误差分析与错分溯源见 [Day 5 M2 终版总表与错分误差分析](docs/代码组-Day5-M2终版总表与错分误差分析.md)。
+**核心发现**：① 迁移学习是核心增益来源——仅去除 ImageNet 预训练，ResNet-18 的 `test` 精度从 88.89% 暴跌至 **67.41%（-21.48 pp）**，与自建 `CustomCNN`（68.89%）持平；② 消融 B 关闭数据增强后 `val` 下降 -2.96 pp（95.56% → 92.59%），而 `test` 达 92.59%（+3.70 pp），反映在清洗规范的 900 张数据与单次 135 张测试划分上，较强随机增强未带来稳定 `test` 增益，报告如实并列两列；③ 逐张目检 `full_v2` 测试集全部 15 张多模型共同错误样本，**0 张标签错误（100% 为真实船型的罕见视角/背景干扰/类间相似误判）**，详见 [full_v2 终版总表与误差分析](docs/代码组-full_v2终版总表与误差分析.md)。
 
 ## 环境配置
 
@@ -122,13 +122,13 @@ boats_collection/
 │  ├─ evaluate.py        # 评估指标、逐图预测表、各类别指标、5×5 混淆矩阵
 │  ├─ benchmark.py       # 参数量、权重体积、单张推理耗时测速
 │  ├─ visualize.py       # 曲线图、模型对比/权衡/消融图、正确/错分样例拼图
+│  ├─ visualize_data_figs.py # P5–P6 数据增强对比图与样本分布图（300 DPI）
 │  ├─ gradcam.py         # 纯 PyTorch Grad-CAM 单图与批量汇总拼图
 │  └─ models/            # custom_cnn / resnet18 / mobilenet_v2 / efficientnet_b0 注册与构建
 ├─ tests/                # 8 个测试文件，43 项 unittest
-├─ docs/                 # Day 1–Day 6 过程与总结文档，入口见 docs/README.md
+├─ docs/                 # 全部过程与终版总结文档，入口见 docs/README.md
 ├─ data/                 # 本地数据（.gitignore 忽略，不入 Git）
-│  ├─ raw_labeled_ships_v1/    # 908 张送审原图，每个类别一个子目录
-│  └─ full_v1/                 # 冻结正式集：train 636 / val 136 / test 136
+│  └─ full_v2/                 # 冻结终版 900 张清洗均衡集：train 630 / val 135 / test 135
 │     ├─ train/{bulk_carrier,container_ship,cruise_ship,tanker,tugboat}/
 │     ├─ val/{bulk_carrier,container_ship,cruise_ship,tanker,tugboat}/
 │     ├─ test/{bulk_carrier,container_ship,cruise_ship,tanker,tugboat}/
@@ -149,13 +149,12 @@ boats_collection/
 
 **数据与权重不进 Git**：`.gitignore` 已忽略 `data/*/`、`checkpoints/`、`outputs/`、`*.pth`、`*.pt`、`.venv/`、`__pycache__/`、`*.py[cod]`；交付压缩包、训练日志与临时文件也仅作本地归档，不提交到仓库。
 
-## 数据说明（`data/full_v1` 正式集）
+## 数据说明（`data/full_v2` 终版 900 张清洗均衡集）
 
-- **来源**：由 `data/raw_labeled_ships_v1/`（908 张送审原图）经 `src.prepare_data` 检查、去重与分层划分得到；经数据组确认后冻结为 `v1.0`，后续不再增删改图或重新划分。
-- **规模**：908 张，`train 636 / val 136 / test 136`；各类 `valid` 依次为 `bulk_carrier 180`、`container_ship 180`、`cruise_ship 188`、`tanker 180`、`tugboat 180`；`labels.csv` 908 行、`stats.csv` 5 行、`review.csv` 14 行。
-- **批次构成**：成员交付 v1.2 最终集（客船/拖轮为主）、修复版清池基线 204、新补位 156（公开采集）、组长 Day 3 公开补采（待技术组复核）、R1.2 清池候选；`val` / `test` 中均有一定比例“待复核”批次（`val` 50/136、`test` 48/136），这是误差分析中需要说明的数据侧局限。
-- **划分规则**：固定 `SEED=42`；训练/验证/测试比例 `70% / 15% / 15%`；同类完全重复只保留第一张并剔除；同类 pHash/水平镜像近似组整组放入同一 split；跨类别完全重复或近似只登记 `review.csv`、不删图不改标签，并尽量放在同一 split 供数据组复核。
-- **使用红线**：`test`（136 张）**只能由负责人在模型与超参数定版后执行唯一一次最终评估**，任何调参、消融对比、脚本调试一律只用 `val`。
+- **来源**：由数据收集组 2026-12-25 返修清洗版 900 张五类候选集经 `src.prepare_data` 检查、去重与分层划分得到并冻结为 `full_v2`（已剔除旧版 908 张 `full_v1` 中的水印、改装军舰、滚装汽车船、水泥船、AI 假游轮与陆地油罐车等硬伤，补充 85 张 Wikimedia Commons 清晰实拍图）。
+- **规模**：**900 张**，五类完全均衡（每类 180 张：`train 126 / val 27 / test 27`），总计 `train 630 / val 135 / test 135`；0 损坏、0 完全重复；`labels.csv` 900 行、`stats.csv` 5 行、`review.csv` 11 行（涉及的近似/镜像组均已整组归入同一 split 防泄漏）。
+- **划分规则**：固定 `SEED=42`；训练/验证/测试比例 `70% / 15% / 15%`；同类完全重复只保留第一张并剔除；同类 pHash/水平镜像近似组整组放入同一 split；跨类别近似只登记 `review.csv`、不删图不改标签，并尽量放在同一 split。
+- **使用红线**：`test`（135 张）**只能由负责人在模型与超参数定版后执行唯一一次最终评估**，任何调参、消融对比、脚本调试一律只用 `val`。
 
 ## 7 个核心脚本用法
 
@@ -169,12 +168,11 @@ $python = ".\.venv\Scripts\python.exe"
 
 输入目录要求：根目录下每个类别一个子目录，子目录名必须为 5 个英文类别名（`bulk_carrier`、`container_ship`、`cruise_ship`、`tanker`、`tugboat`），不读取其他无关目录。划分前先做 MD5 完全重复、pHash 近似与水平镜像 pHash 查重；随后按类别分层 70%/15%/15% 划分并拒绝覆盖已有输出目录。
 
-**正式集 `full_v1` 验收命令：**
+**正式集 `full_v2` 验收命令：**
 
 ```powershell
-& $python -m src.prepare_data --input data/raw_labeled_ships_v1 --output data/full_v1 `
-  --min-per-class 180 --max-per-class 200 --min-total 900 --max-total 1000 `
-  --min-train 630 --min-val 135 --min-test 135
+& $python -m src.prepare_data --input <900张清洗版/01_Images> --output data/full_v2 `
+  --min-per-class 180 --min-total 900 --min-train 630 --min-val 135 --min-test 135
 ```
 
 | 参数 | 默认值 | 说明 |
@@ -195,21 +193,21 @@ $python = ".\.venv\Scripts\python.exe"
 
 训练只读取 `train/` 与 `val/`，绝不读取 `test/`。每个 epoch 保存验证集最高准确率的 `best.pth`（平局保留较早轮次）、最新 `last.pth`（含优化器、调度器、AMP 与续训状态）和 `history.csv`。
 
-**4 个主模型 + 2 组消融（M2 终版命令，GPU 环境）：**
+**4 个主模型 + 2 组消融（`full_v2` 终版命令，GPU 环境）：**
 
 ```powershell
-$data = "data/full_v1"
+$data = "data/full_v2"
 
-& $python -m src.train --device cuda --data $data --model custom_cnn --epochs 40 --batch-size 32 --run checkpoints/v1_exp1_custom_cnn
-& $python -m src.train --device cuda --data $data --model resnet18 --epochs 40 --batch-size 32 --lr 0.0001 --run checkpoints/v1_exp2_resnet18
-& $python -m src.train --device cuda --data $data --model mobilenet_v2 --epochs 40 --batch-size 32 --lr 0.0001 --run checkpoints/v1_exp3_mobilenet_v2
-& $python -m src.train --device cuda --data $data --model efficientnet_b0 --epochs 40 --batch-size 32 --lr 0.0001 --run checkpoints/v1_exp4_efficientnet_b0
+& $python -m src.train --device cuda --data $data --model custom_cnn --scratch --epochs 40 --batch-size 32 --lr 0.001 --run checkpoints/v2_exp1_custom_cnn
+& $python -m src.train --device cuda --data $data --model resnet18 --epochs 40 --batch-size 32 --lr 0.0001 --run checkpoints/v2_exp2_resnet18
+& $python -m src.train --device cuda --data $data --model mobilenet_v2 --epochs 40 --batch-size 32 --lr 0.0001 --run checkpoints/v2_exp3_mobilenet_v2
+& $python -m src.train --device cuda --data $data --model efficientnet_b0 --epochs 40 --batch-size 32 --lr 0.0001 --run checkpoints/v2_exp4_efficientnet_b0
 
 # 消融 A：ResNet-18 无 ImageNet 预训练（--scratch）
-& $python -m src.train --device cuda --data $data --model resnet18 --scratch --epochs 40 --batch-size 32 --lr 0.0001 --run checkpoints/v1_ablationA_resnet18_scratch
+& $python -m src.train --device cuda --data $data --model resnet18 --scratch --epochs 40 --batch-size 32 --lr 0.0001 --run checkpoints/v2_ablationA_resnet18_scratch
 
 # 消融 B：ResNet-18 关闭数据增强（--no-aug）
-& $python -m src.train --device cuda --data $data --model resnet18 --no-aug --epochs 40 --batch-size 32 --lr 0.0001 --run checkpoints/v1_ablationB_resnet18_noaug
+& $python -m src.train --device cuda --data $data --model resnet18 --no-aug --epochs 40 --batch-size 32 --lr 0.0001 --run checkpoints/v2_ablationB_resnet18_noaug
 ```
 
 **断点续训：**
@@ -243,10 +241,10 @@ $data = "data/full_v1"
 
 ```powershell
 # 日常验证/调参：默认 --split val
-& $python -m src.evaluate --run checkpoints/v1_exp3_mobilenet_v2 --data data/full_v1 --split val --model mobilenet_v2 --data-name full_v1
+& $python -m src.evaluate --run checkpoints/v2_exp4_efficientnet_b0 --data data/full_v2 --split val --model efficientnet_b0 --data-name full_v2
 
 # 定版后最终测试（仅由负责人执行一次）
-& $python -m src.evaluate --run checkpoints/v1_exp3_mobilenet_v2 --data data/full_v1 --split test --model mobilenet_v2 --data-name full_v1
+& $python -m src.evaluate --run checkpoints/v2_exp4_efficientnet_b0 --data data/full_v2 --split test --model efficientnet_b0 --data-name full_v2
 ```
 
 | 参数 | 默认值 | 说明 |
@@ -274,8 +272,8 @@ $data = "data/full_v1"
 测量 `best.pth` 的参数量、权重文件体积和单张推理耗时，不访问任何数据划分或测试集。固定输入 `[1,3,224,224]`、`batch=1`，先 warmup 预热再正式计时；CUDA 下计时前后调用 `torch.cuda.synchronize`。
 
 ```powershell
-# M2 终版测速口径：warmup=20, repeats=100
-& $python -m src.benchmark --run checkpoints/v1_exp3_mobilenet_v2 --model mobilenet_v2 --device cuda --warmup 20 --repeats 100 --out outputs
+# 终版测速口径：warmup=20, repeats=100
+& $python -m src.benchmark --run checkpoints/v2_exp4_efficientnet_b0 --model efficientnet_b0 --device cuda --warmup 20 --repeats 100 --out outputs
 ```
 
 | 参数 | 默认值 | 说明 |
@@ -287,7 +285,7 @@ $data = "data/full_v1"
 | `--repeats` | `30` | 正式计时次数；**M2 终版统一口径为 `100`** |
 | `--out` / `--output` | `outputs` | 输出根目录 |
 
-- 输出 `outputs/benchmark_summary_{cpu|cuda_<设备slug>}.csv`，按 `(model, device)` 去重合并；复现 M2 终版耗时（0.48 / 1.95 / 5.08 / 6.61 ms）必须显式传 `--warmup 20 --repeats 100`。
+- 输出 `outputs/benchmark_summary_{cpu|cuda_<设备slug>}.csv`，按 `(model, device)` 去重合并；复现 `full_v2` 终版耗时（0.53 / 2.47 / 4.16 / 6.67 ms）必须显式传 `--warmup 20 --repeats 100`。
 - `--device cuda` 且 CUDA 可用时，设备名写入 CSV 的 `device` 字段（如 `NVIDIA GeForce RTX 4060 Laptop GPU`），文件名 slug 形如 `cuda_nvidia_geforce_rtx_4060_laptop_gpu`。
 
 ### 5. 可视化图表：`src.visualize`
@@ -369,14 +367,14 @@ $data = "data/full_v1"
 
 - **视野对齐**：展示用原图与热力叠加底图统一先做 `Resize(256)` + `CenterCrop(224)`，与模型实际输入视野 1:1 严格对齐（输出 `224×224` 视图），避免长宽比悬殊的船舶图出现热区落点偏移。
 - **输出文件**：单张为 `{model}_{image_stem}_gradcam.png`（左原图、右 Grad-CAM 叠加图，标题含预测类别/置信度与目标类别，300 DPI）；带 `--grid` 时额外输出 `{model}_gradcam_grid.png`（汇总拼图，每格标注文件名、预测与置信度）。
-- **代表图口径**：M2 终版 Grad-CAM 使用最终推荐的 **MobileNetV2** 在 `test` 上每类各 2 张代表图（共 10 张，置信度 97.6%–99.4%，已剔除/替换检索噪声 `tanker_0172.jpg` 为 `tanker_0038.jpg`），仅用于可解释性展示，不参与任何调参或模型选择；单图仅代表所选样本，不能作为模型全局因果结论。
+- **代表图口径**：`full_v2` 终版 Grad-CAM 使用最终精度最优的 **EfficientNet-B0** 在 `test` 上每类各 2 张代表图（共 10 张 + 1 张 2×5 汇总图，置信度 97.1%–99.9%，全部人工目检为清晰实拍船舶且热区精准覆盖船体关键结构），仅用于可解释性展示，不参与任何调参或模型选择。
 
 ### 7. 单图预测：`src.predict`
 
 离线加载 `best.pth`（不联网下载预训练权重），对单张图片输出五类 softmax 概率（按概率从高到低打印中文名、英文目录名与百分比）。
 
 ```powershell
-& $python -m src.predict checkpoints/v1_exp3_mobilenet_v2/best.pth data/full_v1/val/tanker/tanker_0002.jpg
+& $python -m src.predict checkpoints/v2_exp4_efficientnet_b0/best.pth data/full_v2/val/tanker/tanker_0001.jpg
 ```
 
 - 第 1 个位置参数为 checkpoint 路径，第 2 个为图片路径；示例路径格式为 `data/full_v1/<split>/<类别目录>/<文件名>.jpg`（请替换为实际存在的文件，例如 `data/full_v1/val/tanker/tanker_0002.jpg`）。
@@ -448,7 +446,7 @@ $data = "data/full_v1"
 ## 复现与提交注意事项
 
 1. 正式实验前先同步 `main`，组员只向个人特性分支提交并通过 PR 合并，**严禁直接 `git push origin main`**。
-2. `data/full_v1` 已冻结：不增删改图片、不重新划分；`test` 仅在最终定版后由负责人执行唯一一次评估。
+2. `data/full_v2` 已冻结：不增删改图片、不重新划分；`test` 仅在最终定版后由负责人执行唯一一次评估。
 3. 每次新实验使用新的 `--run` 目录，避免覆盖旧权重；单变量消融需显式统一 `--lr`、`--epochs`、`--batch-size` 与 `--seed`（固定 42）。
 4. 复现 M2 测速结果需使用相同 GPU/驱动/环境与 `--warmup 20 --repeats 100`；不同设备或不同 `warmup`/`repeats` 下的耗时不可直接对比。
 5. 提交前执行 `git status --short`、`pip check` 与 `python -m unittest discover -s tests -v`（43 项全过），确认 `git ls-files` 不含图片、CSV、权重、日志或压缩包。
